@@ -90,7 +90,7 @@ def cmd_set_color(args):
     if ok:
         print(f"✅ Color {format_color(args.color)} aplicado a {target.display_name}")
     else:
-        print(f"⚠️  No se pudo escribir en el hardware de {target.display_name}. Requiere permisos udev (ejecuta: sudo omnirgb install-udev).")
+        print(f"⚠️  No se pudo escribir en el hardware de {target.display_name}. Requiere permisos udev (ejecuta: omnirgb install-udev).")
 
 def cmd_set_dpi(args):
     """Set mouse DPI."""
@@ -109,7 +109,7 @@ def cmd_set_dpi(args):
     if ok:
         print(f"✅ DPI establecido en {args.dpi} para {target.display_name}")
     else:
-        print(f"⚠️  No se pudo escribir en {target.display_name}. Requiere permisos udev (ejecuta: sudo omnirgb install-udev).")
+        print(f"⚠️  No se pudo escribir en {target.display_name}. Requiere permisos udev (ejecuta: omnirgb install-udev).")
 
 def cmd_profile(args):
     """Manage profiles."""
@@ -130,7 +130,6 @@ def cmd_profile(args):
 def cmd_install_udev(args):
     """Install udev rules to /etc/udev/rules.d/."""
     import os
-    import shutil
     import subprocess
 
     scripts_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts")
@@ -140,23 +139,18 @@ def cmd_install_udev(args):
     rule_dest = "/etc/udev/rules.d/70-omnirgb.rules"
     old_dest = "/etc/udev/rules.d/99-omnirgb.rules"
 
-    if os.geteuid() != 0:
-        print("🔒 Esta acción requiere privilegios de administrador.")
-        print("Ejecuta:")
-        print("  sudo omnirgb install-udev")
-        return
+    cmd_prefix = [] if os.geteuid() == 0 else ["sudo"]
+    if cmd_prefix:
+        print("Elevando privilegios con sudo para copiar reglas udev...")
 
     try:
         if os.path.exists(old_dest):
-            try:
-                os.remove(old_dest)
-            except Exception:
-                pass
-        shutil.copyfile(rule_src, rule_dest)
-        subprocess.run(["udevadm", "control", "--reload-rules"], check=True)
-        subprocess.run(["udevadm", "trigger", "--subsystem-match=hidraw", "--action=change"], check=False)
-        subprocess.run(["udevadm", "trigger", "--subsystem-match=usb", "--action=change"], check=False)
-        subprocess.run(["udevadm", "trigger"], check=True)
+            subprocess.run(cmd_prefix + ["rm", "-f", old_dest], check=False)
+        subprocess.run(cmd_prefix + ["cp", rule_src, rule_dest], check=True)
+        subprocess.run(cmd_prefix + ["udevadm", "control", "--reload-rules"], check=True)
+        subprocess.run(cmd_prefix + ["udevadm", "trigger", "--subsystem-match=hidraw", "--action=change"], check=False)
+        subprocess.run(cmd_prefix + ["udevadm", "trigger", "--subsystem-match=usb", "--action=change"], check=False)
+        subprocess.run(cmd_prefix + ["udevadm", "trigger"], check=True)
         print("✅ Reglas udev instaladas con éxito en:", rule_dest)
         print("✅ Acceso directo a teclados y ratones habilitado sin sudo.")
     except Exception as e:
