@@ -63,11 +63,19 @@ def cmd_set_color(args):
     """Set primary color for a device."""
     devs = PeripheralDetector.scan()
     target = None
+    query = args.device.strip().lower()
+
     for d in devs:
-        if args.device in [d.device_id, d.custom_label.lower(), d.name.lower()] or (
-            args.device == "keyboard" and d.device_type == DeviceType.KEYBOARD
-        ) or (
-            args.device == "mouse" and d.device_type == DeviceType.MOUSE
+        dev_id = d.device_id.lower()
+        custom = d.custom_label.lower()
+        name = d.name.lower()
+        if (
+            query in [dev_id, custom, name]
+            or query in dev_id
+            or query in custom
+            or query in name
+            or (query in ["keyboard", "teclado"] and d.device_type == DeviceType.KEYBOARD)
+            or (query in ["mouse", "raton", "ratón"] and d.device_type == DeviceType.MOUSE)
         ):
             target = d
             break
@@ -78,8 +86,11 @@ def cmd_set_color(args):
 
     color = RGBColor.from_hex(args.color)
     target.primary_color = color
-    target.apply_lighting()
-    print(f"✅ Color {format_color(args.color)} aplicado a {target.display_name}")
+    ok = target.apply_lighting()
+    if ok:
+        print(f"✅ Color {format_color(args.color)} aplicado a {target.display_name}")
+    else:
+        print(f"⚠️  No se pudo escribir en el hardware de {target.display_name}. Requiere permisos udev (ejecuta: sudo omnirgb install-udev).")
 
 def cmd_set_dpi(args):
     """Set mouse DPI."""
@@ -94,8 +105,11 @@ def cmd_set_dpi(args):
         print("❌ Error: No se encontró ningún ratón compatible.")
         return
 
-    target.set_dpi(args.dpi)
-    print(f"✅ DPI establecido en {args.dpi} para {target.display_name}")
+    ok = target.set_dpi(args.dpi)
+    if ok:
+        print(f"✅ DPI establecido en {args.dpi} para {target.display_name}")
+    else:
+        print(f"⚠️  No se pudo escribir en {target.display_name}. Requiere permisos udev (ejecuta: sudo omnirgb install-udev).")
 
 def cmd_profile(args):
     """Manage profiles."""
@@ -119,8 +133,12 @@ def cmd_install_udev(args):
     import shutil
     import subprocess
 
-    rule_src = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts", "99-omnirgb.rules")
-    rule_dest = "/etc/udev/rules.d/99-omnirgb.rules"
+    scripts_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts")
+    rule_src = os.path.join(scripts_dir, "70-omnirgb.rules")
+    if not os.path.exists(rule_src):
+        rule_src = os.path.join(scripts_dir, "99-omnirgb.rules")
+    rule_dest = "/etc/udev/rules.d/70-omnirgb.rules"
+    old_dest = "/etc/udev/rules.d/99-omnirgb.rules"
 
     if os.geteuid() != 0:
         print("🔒 Esta acción requiere privilegios de administrador.")
@@ -129,8 +147,15 @@ def cmd_install_udev(args):
         return
 
     try:
+        if os.path.exists(old_dest):
+            try:
+                os.remove(old_dest)
+            except Exception:
+                pass
         shutil.copyfile(rule_src, rule_dest)
         subprocess.run(["udevadm", "control", "--reload-rules"], check=True)
+        subprocess.run(["udevadm", "trigger", "--subsystem-match=hidraw", "--action=change"], check=False)
+        subprocess.run(["udevadm", "trigger", "--subsystem-match=usb", "--action=change"], check=False)
         subprocess.run(["udevadm", "trigger"], check=True)
         print("✅ Reglas udev instaladas con éxito en:", rule_dest)
         print("✅ Acceso directo a teclados y ratones habilitado sin sudo.")
