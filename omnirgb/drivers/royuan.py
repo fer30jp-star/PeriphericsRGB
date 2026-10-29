@@ -1,0 +1,162 @@
+"""
+OmniRGB - ROYUAN Keyboard Driver
+Implements 64-byte HID feature reports for ROYUAN MCU boards (VID 0x3151).
+Supports Epomaker, Attack Shark, RK, Xinmeng, Akko, and white-label mechanical keyboards.
+"""
+
+import os
+import struct
+from typing import Optional, Dict
+from omnirgb.core.device import KeyboardDevice
+from omnirgb.core.enums import ConnectionType, LightingMode, RGBColor, KeyboardZone
+
+CMD_SET_LEDPARAM = 0x07
+CMD_GET_LEDPARAM = 0x87
+CMD_SET_USERPIC = 0x0C
+CMD_SET_PROFILE = 0x05
+
+# Mode mapping to ROYUAN firmware LED mode IDs
+ROYUAN_MODES: Dict[LightingMode, int] = {
+    LightingMode.STATIC: 1,
+    LightingMode.BREATHING: 2,
+    LightingMode.COLOR_WAVE: 3,
+    LightingMode.SPECTRUM_CYCLE: 4,
+    LightingMode.REACTIVE_RIPPLE: 5,
+    LightingMode.REACTIVE_LINE: 6,
+    LightingMode.STARLIGHT: 7,
+    LightingMode.HURRICANE: 8,
+    LightingMode.VISOR: 9,
+    LightingMode.RAINBOW_CIRCLE: 10,
+    LightingMode.CUSTOM_MATRIX: 13, # User picture / per-key custom matrix
+    LightingMode.SECTORS: 13,
+    LightingMode.OFF: 0,
+}
+
+class RoyuanKeyboardDriver(KeyboardDevice):
+    """Driver for ROYUAN gaming keyboards."""
+
+    def __init__(
+        self,
+        device_id: str,
+        name: str = "ROYUAN Gaming Keyboard",
+        vendor_id: int = 0x3151,
+        product_id: int = 0x4010,
+        hidraw_path: Optional[str] = None,
+        connection_type: ConnectionType = ConnectionType.USB_WIRED,
+        serial: str = ""
+    ):
+        super().__init__(
+            device_id=device_id,
+            name=name,
+            vendor_id=vendor_id,
+            product_id=product_id,
+            hidraw_path=hidraw_path,
+            connection_type=connection_type,
+            serial=serial
+        )
+        self.custom_label = "Teclado Gaming"
+
+    def _calc_checksum_bit8(self, buf: bytearray) -> int:
+        """Calculate ROYUAN Bit8 checksum: 0xFF - (sum(buf[0..8]) & 0xFF)."""
+        s = sum(buf[:8]) & 0xFF
+        return (0xFF - s) & 0xFF
+
+    def build_ledparam_packet(
+        self,
+        mode_id: int,
+        speed_level: int,
+        brightness_level: int,
+        color: RGBColor,
+        is_rainbow: bool = False
+    ) -> bytearray:
+        """
+        Builds a 64-byte feature report for SET_LEDPARAM.
+        Byte 0: 0x07 (SET_LEDPARAM)
+        Byte 1: mode_id
+        Byte 2: speed (wire divider 1..5)
+        Byte 3: brightness (0..4)
+        Byte 4: flags (0x07 fixed, 0x08 rainbow)
+        Byte 5: Red
+        Byte 6: Green
+        Byte 7: Blue
+        Byte 8: Checksum
+        Bytes 9..63: 0x00
+        """
+        buf = bytearray(64)
+        buf[0] = CMD_SET_LEDPARAM
+        buf[1] = mode_id & 0xFF
+
+        # Wire speed runs 1..5 (5 is slowest, 1 fastest)
+        # speed_level input is 0..4 (0 slow, 4 fast)
+        clamped_speed = max(0, min(4, speed_level))
+        buf[2] = 5 - clamped_speed
+
+        # Brightness 0..4
+        clamped_bright = max(0, min(4, brightness_level))
+        buf[3] = clamped_bright
+
+        # Flags: 7 = fixed color, 8 = rainbow/dazzle
+        flag = 0x08 if is_rainbow else 0x07
+        buf[4] = flag
+
+        # Clamped RGB
+        r, g, b = color.r, color.g, color.b
+        # Firmware special case: white 0xFFFFFF transmitted as 0xFAFAFA
+        if (r, g, b) == (255, 255, 255):
+            r, g, b = (0xFA, 0xFA, 0xFA)
+
+        buf[5] = r
+        buf[6] = g
+        buf[7] = b
+
+        buf[8] = self._calc_checksum_bit8(buf)
+        return buf
+
+    def send_feature_report(self, report_bytes: bytes) -> bool:
+        """Send a 64-byte feature report to the device via hidraw or hidapi."""
+        if not self.hidraw_path:
+            return False
+
+        try:
+            # First try direct hidraw ioctl/write
+            # On Linux hidraw, sending Feature Report is done via HIDIOCSFEATURE ioctl
+            import fcntl
+            # HIDIOCSFEATURE(len) macro: _IOC(_IOC_WRITE|_IOC_READ, 'H', 0x06, len)
+            # len is 64 bytes + 1 report ID byte = 65 bytes
+            HIDIOCSFEATURE_65 = 0xC0414806  # or use report ID prefix 0x00
+            
+            # Format report with report ID 0
+            payload = bytes([0x00]) + report_bytes
+            with open(self.hidraw_path, "wb", buffering=0) as f:
+                try:
+                    fcntl.ioctl(f.fileno(), HIDIOCSFEATURE_65, payload)
+                    return True
+                except Exception:
+                    # Fallback to direct write
+                    f.write(report_bytes)
+                    return True
+        except PermissionError:
+            # User hasn't run install_udev.sh yet
+            return False
+        except Exception as e:
+            return False
+
+    def apply_lighting(self) -> bool:
+        """Apply current lighting mode to ROYUAN keyboard."""
+        mode_id = ROYUAN_MODES.get(self.lighting_mode, 1)
+        speed_idx = int(self.speed / 25) # 0..4
+        bright_idx = int(self.brightness / 25) # 0..4
+        is_rainbow = (self.lighting_mode in [
+            LightingMode.COLOR_WAVE,
+            LightingMode.SPECTRUM_CYCLE,
+            LightingMode.RAINBOW_CIRCLE
+        ])
+
+        packet = self.build_ledparam_packet(
+            mode_id=mode_id,
+            speed_level=speed_idx,
+            brightness_level=bright_idx,
+            color=self.primary_color,
+            is_rainbow=is_rainbow
+        )
+        return self.send_feature_report(bytes(packet))

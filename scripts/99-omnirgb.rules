@@ -1,0 +1,36 @@
+# OmniRGB - Universal RGB & Peripheral Controller udev rules
+# Grants non-root logged-in users read/write access to gaming keyboards and mice
+
+# ROYUAN Keyboards (Epomaker, Attack Shark, Xinmeng, RK, etc.)
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3151", TAG+="uaccess", MODE="0660"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="3151", TAG+="uaccess", MODE="0660"
+
+# Evision / Sonix RGB Keyboards (Redragon, E-Element, MageGee, etc.)
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="320f", TAG+="uaccess", MODE="0660"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="320f", TAG+="uaccess", MODE="0660"
+
+# Logitech G-Series Mice & Receivers (G502 X LS, G Pro, etc.)
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", TAG+="uaccess", MODE="0660"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="046d", TAG+="uaccess", MODE="0660"
+
+# Razer Keyboards & Mice
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1532", TAG+="uaccess", MODE="0660"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1532", TAG+="uaccess", MODE="0660"
+
+# Corsair Keyboards & Mice
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1b1c", TAG+="uaccess", MODE="0660"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1b1c", TAG+="uaccess", MODE="0660"
+
+# SteelSeries Keyboards & Mice
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", TAG+="uaccess", MODE="0660"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1038", TAG+="uaccess", MODE="0660"
+
+# Glorious Keyboards & Mice
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="258a", TAG+="uaccess", MODE="0660"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="22d4", TAG+="uaccess", MODE="0660"
+
+# Keychron Keyboards
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3434", TAG+="uaccess", MODE="0660"
+
+# Wooting Keyboards
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="31e3", TAG+="uaccess", MODE="0660"
