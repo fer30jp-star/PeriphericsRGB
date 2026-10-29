@@ -113,12 +113,40 @@ def cmd_profile(args):
         mgr.apply_profile_to_devices(data, devs)
         print(f"✅ Perfil '{args.apply}' aplicado a todos los dispositivos conectados.")
 
+def cmd_install_udev(args):
+    """Install udev rules to /etc/udev/rules.d/."""
+    import os
+    import shutil
+    import subprocess
+
+    rule_src = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "scripts", "99-omnirgb.rules")
+    rule_dest = "/etc/udev/rules.d/99-omnirgb.rules"
+
+    if os.geteuid() != 0:
+        print("🔒 Esta acción requiere privilegios de administrador.")
+        print("Ejecuta:")
+        print("  sudo omnirgb install-udev")
+        return
+
+    try:
+        shutil.copyfile(rule_src, rule_dest)
+        subprocess.run(["udevadm", "control", "--reload-rules"], check=True)
+        subprocess.run(["udevadm", "trigger"], check=True)
+        print("✅ Reglas udev instaladas con éxito en:", rule_dest)
+        print("✅ Acceso directo a teclados y ratones habilitado sin sudo.")
+    except Exception as e:
+        print(f"❌ Error al instalar reglas udev: {e}")
+
 def main():
     parser = argparse.ArgumentParser(
         prog="omnirgb",
         description="OmniRGB — Controlador Universal de Teclados y Ratones para Linux"
     )
     sub = parser.add_subparsers(dest="command")
+
+    # install-udev
+    p_udev = sub.add_parser("install-udev", help="Instalar reglas udev en el sistema para acceso sin root")
+    p_udev.set_defaults(func=cmd_install_udev)
 
     # scan
     p_scan = sub.add_parser("scan", help="Escanear y mostrar periféricos conectados")
