@@ -273,7 +273,9 @@ class GroupsEffectsPanelWidget(QWidget):
             }
         """)
         self.combo_color_mode.addItem("🎨 Color Personalizado Único", ColorMode.SINGLE)
-        self.combo_color_mode.addItem("🌈 Todo el Espectro RGB (Arcoíris)", ColorMode.SPECTRUM)
+        self.combo_color_mode.addItem("🌈 Arcoíris Multicolor (Varios Colores a la Vez)", ColorMode.MULTICOLOR_SIMULTANEOUS)
+        self.combo_color_mode.addItem("🔄 Arcoíris Sincronizado (De Color en Color de uno en uno)", ColorMode.COLOR_CYCLE)
+        self.combo_color_mode.addItem("🎲 Colores Aleatorios al Momento", ColorMode.RANDOM_COLORS)
         self.combo_color_mode.addItem("🎭 Paleta Armónica Bicolor", ColorMode.DUAL_PALETTE)
         self.combo_color_mode.currentIndexChanged.connect(self._on_color_mode_changed)
         row_col_mode.addWidget(self.combo_color_mode)
@@ -379,12 +381,26 @@ class GroupsEffectsPanelWidget(QWidget):
         self.lbl_speed_val.setStyleSheet("color: #58a6ff; font-size: 11px; font-weight: bold;")
         row_sp_label.addWidget(self.lbl_speed_val)
         row_sp_label.addStretch()
+
+        btn_turbo = QPushButton("⚡ Turbo 100%")
+        btn_turbo.setToolTip("Pone la velocidad al máximo (Hardware Clock 25 / Matrix ultra rápida)")
+        btn_turbo.setStyleSheet("""
+            QPushButton {
+                background-color: #1f6feb; color: #ffffff; border: none;
+                border-radius: 4px; padding: 2px 8px; font-size: 10px; font-weight: bold;
+            }
+            QPushButton:hover { background-color: #388bfd; }
+        """)
+        btn_turbo.clicked.connect(self._on_turbo_speed_clicked)
+        row_sp_label.addWidget(btn_turbo)
+
         vbox_speed.addLayout(row_sp_label)
 
         self.slider_speed = QSlider(Qt.Horizontal)
         self.slider_speed.setRange(0, 100)
         self.slider_speed.setValue(50)
         self.slider_speed.valueChanged.connect(self._on_speed_changed)
+        self.slider_speed.sliderReleased.connect(self._on_speed_slider_released)
         vbox_speed.addWidget(self.slider_speed)
         row_sliders.addLayout(vbox_speed)
 
@@ -405,6 +421,7 @@ class GroupsEffectsPanelWidget(QWidget):
         self.slider_bright.setRange(0, 100)
         self.slider_bright.setValue(100)
         self.slider_bright.valueChanged.connect(self._on_bright_changed)
+        self.slider_bright.sliderReleased.connect(self._on_bright_slider_released)
         vbox_bright.addWidget(self.slider_bright)
         row_sliders.addLayout(vbox_bright)
 
@@ -757,7 +774,14 @@ class GroupsEffectsPanelWidget(QWidget):
         self.lbl_bright_val.setText(f"{val}% ({desc})")
 
     def _update_speed_label(self, val: int):
-        desc = "Lento" if val < 30 else ("Normal" if val < 70 else "Ultra Rápido")
+        if val >= 90:
+            desc = "⚡ Turbo Máximo"
+        elif val >= 70:
+            desc = "Ultra Rápido"
+        elif val >= 40:
+            desc = "Normal"
+        else:
+            desc = "Lento"
         self.lbl_speed_val.setText(f"{val}% ({desc})")
 
     # --- Effects & Color Handlers ---
@@ -769,6 +793,7 @@ class GroupsEffectsPanelWidget(QWidget):
         base.effect = mode
         self.keyboard_dev.lighting_mode = mode
         self.settings_changed.emit()
+        self.keyboard_dev.apply_lighting()
 
     def _on_color_mode_changed(self, index: int):
         if not self.keyboard_dev:
@@ -780,6 +805,7 @@ class GroupsEffectsPanelWidget(QWidget):
         self.swatch_secondary.setVisible(is_palette)
         self.btn_pick_secondary.setVisible(is_palette)
         self.settings_changed.emit()
+        self.keyboard_dev.apply_lighting()
 
     def _on_pick_primary_color(self):
         if not self.keyboard_dev:
@@ -794,7 +820,17 @@ class GroupsEffectsPanelWidget(QWidget):
             self.swatch_primary.setStyleSheet(
                 f"background-color: {new_c.to_hex()}; border-radius: 5px; border: 1px solid #ffffff;"
             )
+            # If currently in rainbow/multicolor mode, automatically switch to SINGLE so the custom color is visible
+            if self.keyboard_dev.color_mode in (ColorMode.MULTICOLOR_SIMULTANEOUS, ColorMode.COLOR_CYCLE, ColorMode.RANDOM_COLORS):
+                self.keyboard_dev.color_mode = ColorMode.SINGLE
+                self.combo_color_mode.blockSignals(True)
+                for i in range(self.combo_color_mode.count()):
+                    if self.combo_color_mode.itemData(i) == ColorMode.SINGLE:
+                        self.combo_color_mode.setCurrentIndex(i)
+                        break
+                self.combo_color_mode.blockSignals(False)
             self.settings_changed.emit()
+            self.keyboard_dev.apply_lighting()
 
     def _on_pick_secondary_color(self):
         if not self.keyboard_dev:
@@ -808,6 +844,7 @@ class GroupsEffectsPanelWidget(QWidget):
                 f"background-color: {new_c.to_hex()}; border-radius: 5px; border: 1px solid #ffffff;"
             )
             self.settings_changed.emit()
+            self.keyboard_dev.apply_lighting()
 
     def _on_apply_preset(self, preset: ColorPreset):
         if not self.keyboard_dev:
@@ -817,10 +854,12 @@ class GroupsEffectsPanelWidget(QWidget):
         self.keyboard_dev.primary_color = preset.primary
         self.keyboard_dev.secondary_color = preset.secondary
 
-        # If Matrix preset clicked, automatically switch effect to Matrix Rain
+        # If Matrix preset clicked, automatically switch effect to Matrix Rain and Max Turbo Speed
         if preset.id == "matrix":
             base.effect = LightingMode.DIGITAL_RAIN
             self.keyboard_dev.lighting_mode = LightingMode.DIGITAL_RAIN
+            base.speed = 100
+            self.keyboard_dev.speed = 100
             for i in range(self.combo_effect.count()):
                 if self.combo_effect.itemData(i) == LightingMode.DIGITAL_RAIN:
                     self.combo_effect.setCurrentIndex(i)
@@ -844,6 +883,12 @@ class GroupsEffectsPanelWidget(QWidget):
                 f"✅ Preset OEM '{preset_key.upper()}' aplicado correctamente al Redragon K585."
             )
 
+    def _on_turbo_speed_clicked(self):
+        if self.keyboard_dev:
+            self.slider_speed.setValue(100)
+            self._on_speed_changed(100)
+            self.keyboard_dev.apply_lighting()
+
     def _on_speed_changed(self, val: int):
         if self.keyboard_dev:
             base = self.keyboard_dev.get_base_group()
@@ -852,6 +897,10 @@ class GroupsEffectsPanelWidget(QWidget):
             self._update_speed_label(val)
             self.settings_changed.emit()
 
+    def _on_speed_slider_released(self):
+        if self.keyboard_dev:
+            self.keyboard_dev.apply_lighting()
+
     def _on_bright_changed(self, val: int):
         if self.keyboard_dev:
             base = self.keyboard_dev.get_base_group()
@@ -859,6 +908,10 @@ class GroupsEffectsPanelWidget(QWidget):
             self.keyboard_dev.brightness = val
             self._update_bright_label(val)
             self.settings_changed.emit()
+
+    def _on_bright_slider_released(self):
+        if self.keyboard_dev:
+            self.keyboard_dev.apply_lighting()
 
     # --- Custom Groups Logic ---
     def _refresh_active_custom_group_controls(self):

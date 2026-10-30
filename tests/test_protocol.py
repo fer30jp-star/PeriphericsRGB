@@ -4,7 +4,7 @@ Verifies packet construction, checksum algorithms, and device detection.
 """
 
 import unittest
-from omnirgb.core.enums import LightingMode, RGBColor, KeyboardZone
+from omnirgb.core.enums import LightingMode, RGBColor, KeyboardZone, ColorMode
 from omnirgb.drivers.royuan import RoyuanKeyboardDriver
 from omnirgb.drivers.evision import EvisionKeyboardDriver
 from omnirgb.drivers.logitech import LogitechMouseDriver
@@ -43,19 +43,21 @@ class TestOmniRGBProtocols(unittest.TestCase):
         pkt = driver.build_mode_packet(
             mode=0x06, # Static
             brightness=4,
-            speed=5,
+            speed=25,
             direction=0,
-            random_flag=0,
+            random_flag=1, # Simultaneous multicolors (DengCheck)
             color=color
         )
 
         self.assertEqual(len(pkt), 64)
         self.assertEqual(pkt[0], 0x04) # Report ID
         self.assertEqual(pkt[3], 0x06) # CMD_WRITE_MEM
-        self.assertEqual(pkt[4], 16)   # Param length
+        self.assertEqual(pkt[4], 8)    # Param length (OEM authentic: 8 bytes)
         self.assertEqual(pkt[8], 0x06) # Static mode at offset 8
         self.assertEqual(pkt[9], 4)    # Brightness
-        self.assertEqual(pkt[10], 5)   # Speed
+        self.assertEqual(pkt[10], 25)  # Speed (authentic OEM supports up to 25)
+        self.assertEqual(pkt[11], 0)   # Direction
+        self.assertEqual(pkt[12], 1)   # DengCheck (simultaneous multicolor / rainbow across keys)
         self.assertEqual(pkt[13], 0)   # R
         self.assertEqual(pkt[14], 255) # G
         self.assertEqual(pkt[15], 200) # B
@@ -134,8 +136,52 @@ class TestNewLightingAndPresets(unittest.TestCase):
     def test_color_modes_and_spectrum(self):
         from omnirgb.core.enums import ColorMode
         driver = EvisionKeyboardDriver(device_id="test_evision")
-        driver.color_mode = ColorMode.SPECTRUM
-        self.assertEqual(driver.color_mode, ColorMode.SPECTRUM)
+        driver.color_mode = ColorMode.MULTICOLOR_SIMULTANEOUS
+        self.assertEqual(driver.color_mode, ColorMode.MULTICOLOR_SIMULTANEOUS)
+        self.assertEqual(driver.color_mode, ColorMode.SPECTRUM) # Backward-compatible alias
+
+        driver.color_mode = ColorMode.COLOR_CYCLE
+        self.assertEqual(driver.color_mode.value, "cycle")
+
+        driver.color_mode = ColorMode.RANDOM_COLORS
+        self.assertEqual(driver.color_mode.value, "random")
+
+    def test_evision_dengcheck_and_turbo_speed(self):
+        driver = EvisionKeyboardDriver(device_id="test_evision")
+        driver.color_mode = ColorMode.MULTICOLOR_SIMULTANEOUS
+        driver.speed = 100
+        driver.lighting_mode = LightingMode.DIGITAL_RAIN
+
+        # Test build_mode_packet with simultaneous multicolor & turbo speed 25
+        pkt = driver.build_mode_packet(
+            mode=15,
+            brightness=4,
+            speed=25,
+            direction=0,
+            random_flag=1,
+            color=RGBColor(0, 255, 65)
+        )
+        self.assertEqual(pkt[8], 15)   # Matrix Rain mode ID
+        self.assertEqual(pkt[10], 25)  # Max hardware clock speed
+        self.assertEqual(pkt[12], 1)   # DengCheck = 1 (multicolor simultaneous)
+
+    def test_royuan_multicolor_and_turbo_speed(self):
+        from omnirgb.drivers.royuan import RoyuanKeyboardDriver
+        driver = RoyuanKeyboardDriver(device_id="test_royuan")
+        driver.color_mode = ColorMode.MULTICOLOR_SIMULTANEOUS
+        driver.speed = 100
+        driver.lighting_mode = LightingMode.DIGITAL_RAIN
+
+        pkt = driver.build_ledparam_packet(
+            mode_id=11,
+            speed_level=4, # wire speed 1 = fastest
+            brightness_level=4,
+            color=RGBColor(0, 255, 65),
+            is_rainbow=True
+        )
+        self.assertEqual(pkt[1], 11) # Matrix Rain mode
+        self.assertEqual(pkt[2], 1)  # Wire speed 1 = fastest clock divider
+        self.assertEqual(pkt[4], 0x08) # Rainbow / multicolor flag
 
 if __name__ == "__main__":
     unittest.main()

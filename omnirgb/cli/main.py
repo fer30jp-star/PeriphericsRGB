@@ -7,7 +7,7 @@ import sys
 import argparse
 from typing import Optional
 from omnirgb.core.detector import PeripheralDetector
-from omnirgb.core.enums import DeviceType, KeyboardZone, LightingMode, RGBColor
+from omnirgb.core.enums import DeviceType, KeyboardZone, LightingMode, RGBColor, ColorMode
 from omnirgb.core.device import KeyboardDevice, MouseDevice
 from omnirgb.core.profile import ProfileManager
 from omnirgb.core.layout import parse_keys_from_input, get_key_display_label
@@ -111,6 +111,20 @@ def cmd_set_color(args):
     if args.color:
         color = RGBColor.from_hex(args.color)
         target.primary_color = color
+        target.color_mode = ColorMode.SINGLE
+
+    if hasattr(args, "color_mode") and args.color_mode:
+        cm_str = args.color_mode.strip().lower()
+        if cm_str in ["multicolor", "spectrum", "rainbow"]:
+            target.color_mode = ColorMode.MULTICOLOR_SIMULTANEOUS
+        elif cm_str in ["cycle", "sincronizado", "ciclo"]:
+            target.color_mode = ColorMode.COLOR_CYCLE
+        elif cm_str in ["random", "aleatorio", "aleatorios"]:
+            target.color_mode = ColorMode.RANDOM_COLORS
+        elif cm_str in ["single", "fijo", "unico", "único"]:
+            target.color_mode = ColorMode.SINGLE
+        elif cm_str in ["palette", "bicolor", "dual"]:
+            target.color_mode = ColorMode.DUAL_PALETTE
 
     if hasattr(args, "effect") and args.effect:
         eff_str = args.effect.strip().lower()
@@ -308,6 +322,7 @@ def main():
     p_col.add_argument("--device", "-d", required=True, help="ID o tipo de dispositivo (keyboard, mouse, royuan, evision)")
     p_col.add_argument("--color", "-c", help="Código de color HEX (#00FFC8)")
     p_col.add_argument("--effect", "-e", help="Efecto (matrix, wave, breathing, starlight, meteor, static...)")
+    p_col.add_argument("--color-mode", "-m", choices=["single", "multicolor", "cycle", "random", "palette"], help="Modo de color (single, multicolor, cycle, random, palette)")
     p_col.add_argument("--speed", "-s", type=int, help="Velocidad (0 a 100)")
     p_col.add_argument("--preset", "-p", help="Preset armónico o de juego (matrix, cyberpunk, synthwave, tokyo, fps, mmo, moba, rts)")
     p_col.set_defaults(func=cmd_set_color)

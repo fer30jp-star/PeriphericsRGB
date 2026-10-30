@@ -44,9 +44,12 @@ class LightingMode(Enum):
     OFF = "Off"
 
 class ColorMode(Enum):
-    SINGLE = "single"          # Single user-chosen color
-    SPECTRUM = "spectrum"      # Full RGB flowing spectrum / rainbow across keys
-    DUAL_PALETTE = "palette"   # Harmonious 2-color palette
+    SINGLE = "single"                          # Color fijo / personalizado
+    MULTICOLOR_SIMULTANEOUS = "multicolor"     # Distintos colores al mismo tiempo / Onda multicolor
+    COLOR_CYCLE = "cycle"                      # Ciclo cambiando de color en color de uno en uno
+    RANDOM_COLORS = "random"                   # Colores aleatorios al momento en distintas teclas
+    DUAL_PALETTE = "palette"                   # Paleta armónica bicolor
+    SPECTRUM = "multicolor"                    # Alias retrocompatible para MULTICOLOR_SIMULTANEOUS
 
 @dataclass
 class RGBColor:

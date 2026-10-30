@@ -141,27 +141,26 @@ class EvisionKeyboardDriver(KeyboardDevice):
     ) -> bytearray:
         """
         Builds parameter packet to write mode settings into device memory at address 0.
-        Protocol layout discovered via reverse engineering:
+        Authentic K585 memory layout:
         buf[0] = 0x04 (Report ID)
         buf[3] = 0x06 (CMD_WRITE_MEM)
-        buf[4] = 16   (Length in bytes)
+        buf[4] = 8    (Length: 8 data bytes)
         buf[5] = 0x00 (Addr Low)
         buf[6] = 0x00 (Addr High)
         buf[7] = 0x00 (Reserved)
         buf[8]  = Mode ID (1..20)
-        buf[9]  = Brightness (0..4)
-        buf[10] = Speed (0..4)
+        buf[9]  = Brightness level (0..4)
+        buf[10] = Speed level (0..25)
         buf[11] = Direction (0..1)
-        buf[12] = 0x00
-        buf[13] = Color Red
-        buf[14] = Color Green
-        buf[15] = Color Blue
-        buf[16] = Color mode flag (0x08 for rainbow/spectrum, 0x00 for fixed)
+        buf[12] = DengCheck (0 = fixed color / cycle, 1 = simultaneous multicolor / rainbow across keys)
+        buf[13] = Color Red (0..255)
+        buf[14] = Color Green (0..255)
+        buf[15] = Color Blue (0..255)
         """
         buf = bytearray(64)
         buf[0] = REPORT_ID
         buf[3] = CMD_WRITE_MEM
-        buf[4] = 16
+        buf[4] = 8
         buf[5] = 0x00
         buf[6] = 0x00
         buf[7] = 0x00
@@ -170,12 +169,11 @@ class EvisionKeyboardDriver(KeyboardDevice):
         buf[9] = brightness & 0xFF
         buf[10] = speed & 0xFF
         buf[11] = direction & 0xFF
-        buf[12] = 0x00
+        buf[12] = random_flag & 0xFF
 
         buf[13] = color.r & 0xFF
         buf[14] = color.g & 0xFF
         buf[15] = color.b & 0xFF
-        buf[16] = 0x08 if random_flag else 0x00
 
         self._compute_checksum(buf)
         return buf
@@ -265,21 +263,31 @@ class EvisionKeyboardDriver(KeyboardDevice):
         else:
             bright_val = max(0, min(4, int(bright / 25)))
 
-        # Scale speed 0..4 (0=slowest, 4=fastest)
-        speed_val = max(0, min(4, int(speed / 25)))
+        # Scale speed to hardware range 1..25 (25 is ultra-fast hardware maximum)
+        # Give extra boost when speed is high or in Matrix Rain mode
+        speed_val = max(1, min(25, int(round(speed * 0.25))))
+        if speed >= 75:
+            speed_val = 25
+        elif speed >= 50:
+            speed_val = max(18, speed_val)
 
-        # Random / Spectrum flag:
-        # Activated either by mode (Wave, Spectrum Cycle, Rainbow Circle)
-        # OR by explicit ColorMode.SPECTRUM choice
-        is_spectrum = (
-            self.color_mode == ColorMode.SPECTRUM
-            or mode in [
-                LightingMode.COLOR_WAVE,
-                LightingMode.SPECTRUM_CYCLE,
-                LightingMode.RAINBOW_CIRCLE
-            ]
-        )
-        random_flag = 1 if is_spectrum else 0
+        if mode == LightingMode.DIGITAL_RAIN and speed >= 40:
+            speed_val = 25 # Maximum speed for Matrix Rain effect
+
+        # Determine DengCheck (Multicolor simultaneous vs single color / cycle)
+        if self.color_mode in [ColorMode.MULTICOLOR_SIMULTANEOUS, ColorMode.RANDOM_COLORS]:
+            random_flag = 1 # Simultaneous different colors across keys
+            if mode == LightingMode.STATIC:
+                mode_val = 1 # Wave in multicolor mode
+        elif self.color_mode == ColorMode.COLOR_CYCLE:
+            random_flag = 0 # Monochromatic synchronized color cycle
+            if mode == LightingMode.STATIC:
+                mode_val = 1 # Wave/cycle synchronized
+        else: # ColorMode.SINGLE or ColorMode.DUAL_PALETTE
+            random_flag = 0
+            # If mode is explicitly a rainbow effect, enable multicolor
+            if mode in [LightingMode.COLOR_WAVE, LightingMode.RAINBOW_CIRCLE]:
+                random_flag = 1
 
         # Construct full transaction sequence
         unlock_pkt = self.build_unlock_packet()

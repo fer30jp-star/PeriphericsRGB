@@ -188,16 +188,32 @@ class RoyuanKeyboardDriver(KeyboardDevice):
             speed = self.speed
 
         mode_id = ROYUAN_MODES.get(mode, 1)
+
+        # Speed scaling: ROYUAN wire speed 1 (fastest) to 5 (slowest)
+        # speed_idx 4 produces wire speed 1
         speed_idx = max(0, min(4, int(speed / 25)))
+        if speed >= 70 or (mode == LightingMode.DIGITAL_RAIN and speed >= 40):
+            speed_idx = 4 # Maximum animation clock for high speed and Matrix rain
+
         bright_idx = max(0, min(4, int(bright / 25)))
-        is_rainbow = (
-            self.color_mode == ColorMode.SPECTRUM
-            or mode in [
-                LightingMode.COLOR_WAVE,
-                LightingMode.SPECTRUM_CYCLE,
-                LightingMode.RAINBOW_CIRCLE
-            ]
-        )
+
+        # Color mode handling
+        if self.color_mode in [ColorMode.MULTICOLOR_SIMULTANEOUS, ColorMode.RANDOM_COLORS]:
+            is_rainbow = True
+            if mode == LightingMode.STATIC:
+                mode_id = 3 # Color wave for simultaneous multicolor
+        elif self.color_mode == ColorMode.COLOR_CYCLE:
+            is_rainbow = True
+            mode_id = 4 # Mode 4 = Spectrum cycle (synchronized color-by-color across entire keyboard)
+        elif self.color_mode == ColorMode.SINGLE:
+            is_rainbow = False
+            # When user selects single color, prevent forcing rainbow unless mode strictly requires it
+        else: # DUAL_PALETTE
+            is_rainbow = False
+
+        if mode in [LightingMode.COLOR_WAVE, LightingMode.SPECTRUM_CYCLE, LightingMode.RAINBOW_CIRCLE]:
+            if self.color_mode != ColorMode.SINGLE:
+                is_rainbow = True
 
         packet = self.build_ledparam_packet(
             mode_id=mode_id,
