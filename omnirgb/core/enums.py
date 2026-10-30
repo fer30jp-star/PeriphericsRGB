@@ -72,24 +72,42 @@ class KeyGroup:
     name: str
     color: RGBColor
     keys: List[str] = field(default_factory=list)
+    effect: LightingMode = LightingMode.STATIC
+    brightness: int = 100
+    speed: int = 50
+    is_base: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "id": self.id,
             "name": self.name,
             "color": self.color.to_hex(),
-            "keys": list(self.keys)
+            "keys": list(self.keys),
+            "effect": self.effect.value,
+            "brightness": self.brightness,
+            "speed": self.speed,
+            "is_base": self.is_base
         }
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "KeyGroup":
         color_val = data.get("color", "#00FF00")
         color = RGBColor.from_hex(color_val) if isinstance(color_val, str) else RGBColor(0, 255, 0)
+        effect_val = data.get("effect", LightingMode.STATIC.value)
+        try:
+            effect = LightingMode(effect_val)
+        except ValueError:
+            effect = LightingMode.STATIC
+
         return cls(
             id=str(data.get("id", "")),
             name=str(data.get("name", "Grupo")),
             color=color,
-            keys=[str(k) for k in data.get("keys", [])]
+            keys=[str(k) for k in data.get("keys", [])],
+            effect=effect,
+            brightness=int(data.get("brightness", 100)),
+            speed=int(data.get("speed", 50)),
+            is_base=bool(data.get("is_base", False))
         )
 
 @dataclass

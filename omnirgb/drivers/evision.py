@@ -168,45 +168,54 @@ class EvisionKeyboardDriver(KeyboardDevice):
         except Exception:
             return False
 
-    def apply_lighting(self) -> bool:
-        """Apply current lighting mode to EVision keyboard."""
-        mode_val = EVISION_MODES.get(self.lighting_mode, 0x06)
-        bright_val = max(0, min(4, int(self.brightness / 25)))
-        speed_val = max(0, min(10, int(self.speed / 10)))
-        random_flag = 1 if self.lighting_mode in [
+    def _ensure_valid_hidraw_path(self):
+        """Auto-rebind to active hidraw endpoint if device re-enumerated."""
+        if not self.hidraw_path or not os.path.exists(self.hidraw_path):
+            from omnirgb.core.detector import PeripheralDetector
+            for d in PeripheralDetector.scan():
+                if d.vendor_id == self.vendor_id and d.product_id == self.product_id:
+                    self.hidraw_path = d.hidraw_path
+                    break
+
+    def apply_lighting(self, target_group_id: Optional[str] = None) -> bool:
+        """Apply lighting configuration to EVision keyboard."""
+        self._ensure_valid_hidraw_path()
+
+        target_group = None
+        if target_group_id and target_group_id in self.groups:
+            target_group = self.groups[target_group_id]
+        elif target_group_id == "base_group":
+            target_group = self.get_base_group()
+        else:
+            base = self.get_base_group()
+            target_group = base
+
+        if target_group:
+            mode = target_group.effect
+            color = target_group.color
+            bright = target_group.brightness
+            speed = target_group.speed
+        else:
+            mode = self.lighting_mode
+            color = self.primary_color
+            bright = self.brightness
+            speed = self.speed
+
+        mode_val = EVISION_MODES.get(mode, 0x06)
+        bright_val = max(0, min(4, int(bright / 25)))
+        speed_val = max(0, min(10, int(speed / 10)))
+        random_flag = 1 if mode in [
             LightingMode.COLOR_WAVE,
             LightingMode.SPECTRUM_CYCLE,
             LightingMode.RAINBOW_CIRCLE
         ] else 0
 
-        has_active_groups = bool(self.groups and any(g.keys for g in self.groups.values()))
-
-        if has_active_groups or self.lighting_mode in [LightingMode.SECTORS, LightingMode.CUSTOM_MATRIX]:
-            # Generate custom color matrix for sectors & groups
-            matrix = [self.primary_color] * 104
-            from omnirgb.core.layout import FULL_104_LAYOUT, get_all_keys_in_layout
-            for key_def in get_all_keys_in_layout(FULL_104_LAYOUT):
-                if 0 <= key_def.matrix_index < 104:
-                    # Effective color respects group priority over general keyboard color
-                    matrix[key_def.matrix_index] = self.get_effective_key_color(key_def.id)
-
-            custom_packets = self.build_custom_color_packets(matrix)
-            mode_pkt = self.build_mode_packet(
-                mode=0x14,
-                brightness=bright_val,
-                speed=speed_val,
-                direction=self.direction,
-                random_flag=0,
-                color=self.primary_color
-            )
-            return self.send_reports([mode_pkt] + custom_packets)
-        else:
-            pkt = self.build_mode_packet(
-                mode=mode_val,
-                brightness=bright_val,
-                speed=speed_val,
-                direction=self.direction,
-                random_flag=random_flag,
-                color=self.primary_color
-            )
-            return self.send_reports([pkt])
+        pkt = self.build_mode_packet(
+            mode=mode_val,
+            brightness=bright_val,
+            speed=speed_val,
+            direction=self.direction,
+            random_flag=random_flag,
+            color=color
+        )
+        return self.send_reports([pkt])

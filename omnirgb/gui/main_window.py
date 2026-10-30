@@ -1,27 +1,25 @@
 """
 OmniRGB - Main Application Window
-Central dashboard uniting keyboards, mice, profiles, and RGB controls.
+Central peripheral management console uniting keyboards, mice, profiles,
+key groups, and hardware lighting effects.
 """
 
 from typing import List, Optional
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QFrame, QMessageBox,
-    QStackedWidget, QSplitter, QApplication, QTabWidget
+    QStackedWidget, QApplication
 )
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QIcon, QClipboard
+from PySide6.QtGui import QClipboard
 
 from omnirgb.core.device import BaseDevice, KeyboardDevice, MouseDevice
-from omnirgb.core.enums import DeviceType, KeyboardZone, RGBColor, LightingMode
+from omnirgb.core.enums import DeviceType, RGBColor, LightingMode
 from omnirgb.core.detector import PeripheralDetector
 from omnirgb.core.profile import ProfileManager
 from omnirgb.gui.widgets.device_selector import DeviceSelectorWidget
-from omnirgb.gui.widgets.keyboard_view import VisualKeyboardView
 from omnirgb.gui.widgets.mouse_view import MouseNativeView
-from omnirgb.gui.widgets.color_picker import ColorPickerWidget
-from omnirgb.gui.widgets.effects_panel import EffectsPanelWidget
-from omnirgb.gui.widgets.groups_panel import GroupsPanelWidget
+from omnirgb.gui.widgets.groups_effects_panel import GroupsEffectsPanelWidget
 
 class MainWindow(QMainWindow):
     """Main GUI Window for OmniRGB."""
@@ -29,8 +27,8 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("OmniRGB — Controlador Universal de Teclados y Ratones")
-        self.resize(1180, 760)
-        self.setMinimumSize(960, 640)
+        self.resize(1020, 720)
+        self.setMinimumSize(880, 600)
 
         self.profile_mgr = ProfileManager()
         self.devices: List[BaseDevice] = []
@@ -42,24 +40,25 @@ class MainWindow(QMainWindow):
         # Timer for polling mouse battery
         self.battery_timer = QTimer(self)
         self.battery_timer.timeout.connect(self._poll_battery)
-        self.battery_timer.start(10000) # every 10s
+        self.battery_timer.start(10000)
 
     def _init_ui(self):
         central = QWidget()
         self.setCentralWidget(central)
         main_layout = QVBoxLayout(central)
-        main_layout.setContentsMargins(16, 14, 16, 14)
+        main_layout.setContentsMargins(14, 12, 14, 12)
         main_layout.setSpacing(12)
 
-        # 1. Top Bar: App Title + Profiles
+        # 1. Top Bar: App Title + Profiles + Rescan
         top_bar = QHBoxLayout()
-        top_bar.setSpacing(12)
+        top_bar.setSpacing(10)
 
         lbl_logo = QLabel("⚡ OmniRGB")
         lbl_logo.setObjectName("header_title")
+        lbl_logo.setStyleSheet("font-size: 18px; font-weight: bold; color: #58a6ff;")
         top_bar.addWidget(lbl_logo)
 
-        lbl_sub = QLabel("Universal Peripheral Hub")
+        lbl_sub = QLabel("Hardware Lighting & Peripheral Hub")
         lbl_sub.setStyleSheet("color: #8b949e; font-size: 11px;")
         top_bar.addWidget(lbl_sub)
 
@@ -67,9 +66,15 @@ class MainWindow(QMainWindow):
 
         # Profiles Selector
         lbl_profile = QLabel("Perfil:")
-        lbl_profile.setStyleSheet("color: #8b949e; font-weight: bold;")
+        lbl_profile.setStyleSheet("color: #8b949e; font-weight: bold; font-size: 11px;")
         self.combo_profiles = QComboBox()
         self.combo_profiles.setMinimumWidth(160)
+        self.combo_profiles.setStyleSheet("""
+            QComboBox {
+                background-color: #21262d; color: #c9d1d9; border: 1px solid #30363d;
+                border-radius: 6px; padding: 4px 10px; font-size: 11px;
+            }
+        """)
         for p in self.profile_mgr.list_profiles():
             self.combo_profiles.addItem(p)
         active_prof = self.profile_mgr.get_active_profile_name()
@@ -81,131 +86,84 @@ class MainWindow(QMainWindow):
         top_bar.addWidget(self.combo_profiles)
 
         btn_save_profile = QPushButton("💾 Guardar Perfil")
+        btn_save_profile.setStyleSheet("""
+            QPushButton {
+                background-color: #21262d; color: #c9d1d9; border: 1px solid #30363d;
+                border-radius: 6px; padding: 5px 12px; font-size: 11px;
+            }
+            QPushButton:hover { background-color: #30363d; color: #ffffff; }
+        """)
         btn_save_profile.clicked.connect(self._on_save_profile)
         top_bar.addWidget(btn_save_profile)
 
         btn_rescan = QPushButton("🔄 Buscar Hardware")
+        btn_rescan.setStyleSheet("""
+            QPushButton {
+                background-color: #21262d; color: #c9d1d9; border: 1px solid #30363d;
+                border-radius: 6px; padding: 5px 12px; font-size: 11px;
+            }
+            QPushButton:hover { background-color: #30363d; color: #ffffff; }
+        """)
         btn_rescan.clicked.connect(self._refresh_hardware)
         top_bar.addWidget(btn_rescan)
 
         main_layout.addLayout(top_bar)
 
-        # 2. Main Content Splitter (Sidebar + Central Visualizer + Controls)
-        content_layout = QHBoxLayout()
-        content_layout.setSpacing(14)
+        # 2. Main Body Split: Left Sidebar + Center Workspace
+        body_layout = QHBoxLayout()
+        body_layout.setSpacing(12)
 
         # Left: Device Selector Sidebar
         self.device_sidebar = DeviceSelectorWidget()
-        self.device_sidebar.setFixedWidth(270)
+        self.device_sidebar.setFixedWidth(260)
         self.device_sidebar.device_selected.connect(self._on_device_selected)
-        content_layout.addWidget(self.device_sidebar)
+        body_layout.addWidget(self.device_sidebar)
 
-        # Center: Dynamic Device Visualizer
+        # Center: Workspace Frame
         center_frame = QFrame()
-        center_frame.setStyleSheet("background-color: #161b22; border: 1px solid #30363d; border-radius: 8px;")
+        center_frame.setStyleSheet(
+            "background-color: #161b22; border: 1px solid #30363d; border-radius: 8px;"
+        )
         center_layout = QVBoxLayout(center_frame)
         center_layout.setContentsMargins(14, 12, 14, 12)
+        center_layout.setSpacing(10)
 
-        # Device Header
+        # Selected Device Header
+        header_box = QHBoxLayout()
         self.lbl_selected_title = QLabel("Dispositivo Seleccionado")
-        self.lbl_selected_title.setObjectName("device_title")
+        self.lbl_selected_title.setStyleSheet("font-size: 16px; font-weight: bold; color: #ffffff;")
+        header_box.addWidget(self.lbl_selected_title)
+        header_box.addStretch()
+
         self.lbl_selected_info = QLabel("Cargando...")
         self.lbl_selected_info.setStyleSheet("color: #8b949e; font-size: 11px;")
-        center_layout.addWidget(self.lbl_selected_title)
-        center_layout.addWidget(self.lbl_selected_info)
+        header_box.addWidget(self.lbl_selected_info)
+        center_layout.addLayout(header_box)
 
-        # Stacked view: Keyboard or Mouse
+        # Stacked view: Keyboard Groups/Effects Panel OR Mouse View
         self.stacked_view = QStackedWidget()
-        self.kbd_view = VisualKeyboardView()
-        self.kbd_view.zone_selected.connect(self._on_zone_selected)
-        self.kbd_view.key_clicked.connect(self._on_key_clicked)
-        self.kbd_view.key_toggled.connect(self._on_key_toggled)
+
+        # Keyboard Panel
+        self.keyboard_panel = GroupsEffectsPanelWidget()
+        self.keyboard_panel.settings_changed.connect(self._on_settings_changed)
+        self.keyboard_panel.apply_requested.connect(self._on_group_apply_requested)
+
+        # Mouse View
         self.mouse_view = MouseNativeView()
 
-        self.stacked_view.addWidget(self.kbd_view)
-        self.stacked_view.addWidget(self.mouse_view)
-        center_layout.addWidget(self.stacked_view)
+        self.stacked_view.addWidget(self.keyboard_panel) # Index 0
+        self.stacked_view.addWidget(self.mouse_view)     # Index 1
+        center_layout.addWidget(self.stacked_view, stretch=1)
 
-        content_layout.addWidget(center_frame, stretch=1)
+        body_layout.addWidget(center_frame, stretch=1)
+        main_layout.addLayout(body_layout, stretch=1)
 
-        # Right: RGB & Dynamics Controls with Tabs
-        right_panel = QFrame()
-        right_panel.setFixedWidth(340)
-        right_panel.setStyleSheet("background-color: #161b22; border: 1px solid #30363d; border-radius: 8px;")
-        right_layout = QVBoxLayout(right_panel)
-        right_layout.setContentsMargins(10, 10, 10, 10)
-        right_layout.setSpacing(10)
-
-        # Tab widget for switching between Groups and Light Effects
-        self.right_tabs = QTabWidget()
-        self.right_tabs.setStyleSheet("""
-            QTabWidget::pane {
-                border: 1px solid #30363d;
-                background-color: #161b22;
-                border-radius: 6px;
-            }
-            QTabBar::tab {
-                background-color: #0d1117;
-                color: #8b949e;
-                border: 1px solid #30363d;
-                border-bottom: none;
-                padding: 6px 10px;
-                border-top-left-radius: 6px;
-                border-top-right-radius: 6px;
-                margin-right: 2px;
-                font-size: 11px;
-                font-weight: bold;
-            }
-            QTabBar::tab:selected {
-                background-color: #161b22;
-                color: #58a6ff;
-                border-bottom: 2px solid #58a6ff;
-            }
-        """)
-
-        # Tab 1: Groups Panel (Keyboards)
-        self.groups_panel = GroupsPanelWidget()
-        self.groups_panel.general_color_changed.connect(self._on_general_color_changed)
-        self.groups_panel.groups_updated.connect(self._on_groups_updated)
-        self.groups_panel.active_group_changed.connect(self.kbd_view.set_active_group_id)
-        self.right_tabs.addTab(self.groups_panel, "🎨 Grupos")
-
-        # Tab 2: Effects Panel
-        tab_effects = QWidget()
-        layout_effects = QVBoxLayout(tab_effects)
-        layout_effects.setContentsMargins(8, 8, 8, 8)
-        layout_effects.setSpacing(12)
-
-        self.effects_panel = EffectsPanelWidget()
-        self.effects_panel.mode_changed.connect(self._on_mode_changed)
-        self.effects_panel.brightness_changed.connect(self._on_brightness_changed)
-        self.effects_panel.speed_changed.connect(self._on_speed_changed)
-        self.effects_panel.direction_changed.connect(self._on_direction_changed)
-        layout_effects.addWidget(self.effects_panel)
-
-        sep = QFrame()
-        sep.setFrameShape(QFrame.HLine)
-        sep.setStyleSheet("color: #30363d;")
-        layout_effects.addWidget(sep)
-
-        self.color_picker = ColorPickerWidget()
-        self.color_picker.color_changed.connect(self._on_color_changed)
-        layout_effects.addWidget(self.color_picker)
-        layout_effects.addStretch()
-
-        self.right_tabs.addTab(tab_effects, "✨ Efectos")
-        right_layout.addWidget(self.right_tabs)
-
-        content_layout.addWidget(right_panel)
-        main_layout.addLayout(content_layout, stretch=1)
-
-        # 3. Bottom Action Bar & Permission Notice
+        # 3. Bottom Action Bar
         bottom_layout = QHBoxLayout()
         bottom_layout.setSpacing(12)
 
-        # Permission Banner
-        self.perm_banner = QLabel("⚠️ Requiere permisos udev para enviar comandos directos al hardware.")
-        self.perm_banner.setStyleSheet("color: #d29922; font-weight: 500;")
+        self.perm_banner = QLabel("✅ Hardware listo y con permisos de escritura completos.")
+        self.perm_banner.setStyleSheet("color: #3fb950; font-weight: 500; font-size: 11px;")
         self.btn_copy_udev = QPushButton("Copiar Comando de Permisos")
         self.btn_copy_udev.clicked.connect(self._on_copy_udev_cmd)
 
@@ -213,10 +171,23 @@ class MainWindow(QMainWindow):
         bottom_layout.addWidget(self.btn_copy_udev)
         bottom_layout.addStretch()
 
-        # Apply Button
+        # Main Apply Button
         self.btn_apply = QPushButton("⚡ APLICAR A HARDWARE")
         self.btn_apply.setObjectName("btn_primary")
         self.btn_apply.setFixedHeight(38)
+        self.btn_apply.setStyleSheet("""
+            QPushButton#btn_primary {
+                background-color: #238636;
+                color: #ffffff;
+                font-weight: bold;
+                font-size: 13px;
+                border-radius: 6px;
+                padding: 0 24px;
+            }
+            QPushButton#btn_primary:hover {
+                background-color: #2ea043;
+            }
+        """)
         self.btn_apply.clicked.connect(self._on_apply_clicked)
         bottom_layout.addWidget(self.btn_apply)
 
@@ -241,89 +212,43 @@ class MainWindow(QMainWindow):
             f"VID: {hex(dev.vendor_id)} | PID: {hex(dev.product_id)} | Endpoint: {dev.hidraw_path or 'N/A'}"
         )
 
-        # Update permission banner
         if dev.is_writable:
             self.perm_banner.setText("✅ Hardware listo y con permisos de escritura completos.")
-            self.perm_banner.setStyleSheet("color: #3fb950; font-weight: 500;")
+            self.perm_banner.setStyleSheet("color: #3fb950; font-weight: 500; font-size: 11px;")
             self.btn_copy_udev.setVisible(False)
         else:
             self.perm_banner.setText("⚠️ Para acceso directo sin 'sudo': ejecuta 'sudo ./scripts/install_udev.sh'")
-            self.perm_banner.setStyleSheet("color: #d29922; font-weight: 500;")
+            self.perm_banner.setStyleSheet("color: #d29922; font-weight: 500; font-size: 11px;")
             self.btn_copy_udev.setVisible(True)
 
-        # Switch view
         if dev.device_type == DeviceType.KEYBOARD:
-            self.stacked_view.setCurrentWidget(self.kbd_view)
-            self.right_tabs.setTabVisible(0, True)
-            self.right_tabs.setCurrentIndex(0)
-            self.groups_panel.set_device(dev)
-            self.kbd_view.set_layout_for_device(dev.display_name)
-            self.kbd_view.update_keyboard_colors(dev)
+            self.stacked_view.setCurrentWidget(self.keyboard_panel)
+            self.keyboard_panel.set_device(dev)
         else:
             self.stacked_view.setCurrentWidget(self.mouse_view)
-            self.right_tabs.setTabVisible(0, False)
-            self.right_tabs.setCurrentIndex(1)
             self.mouse_view.update_from_mouse(dev)
 
-        # Update effects and color picker
-        self.effects_panel.set_mode(dev.lighting_mode)
-        self.effects_panel.set_brightness(dev.brightness)
-        self.effects_panel.set_speed(dev.speed)
-        self.color_picker.set_color(dev.primary_color)
+    def _on_settings_changed(self):
+        """Triggered when user modifies colors/effects in panel."""
+        pass
 
-    def _on_general_color_changed(self, color: RGBColor):
+    def _on_group_apply_requested(self, group_id: str):
+        """Immediately apply specified group settings to hardware."""
         if isinstance(self.current_device, KeyboardDevice):
-            self.current_device.primary_color = color
-            self.color_picker.set_color(color)
-            self.kbd_view.update_keyboard_colors(self.current_device)
-
-    def _on_groups_updated(self):
-        if isinstance(self.current_device, KeyboardDevice):
-            self.kbd_view.update_keyboard_colors(self.current_device)
-
-    def _on_key_toggled(self, key_id: str):
-        if isinstance(self.current_device, KeyboardDevice):
-            self.groups_panel.update_ui_from_device()
-
-    def _on_zone_selected(self, zone: KeyboardZone):
-        if isinstance(self.current_device, KeyboardDevice):
-            self.current_device.lighting_mode = LightingMode.SECTORS
-            self.effects_panel.set_mode(LightingMode.SECTORS)
-            self.current_device.set_zone_color(zone, self.color_picker.current_color)
-            self.kbd_view.update_keyboard_colors(self.current_device)
-
-    def _on_key_clicked(self, label: str, zone: KeyboardZone):
-        if isinstance(self.current_device, KeyboardDevice):
-            self.current_device.lighting_mode = LightingMode.SECTORS
-            self.effects_panel.set_mode(LightingMode.SECTORS)
-            self.current_device.set_zone_color(zone, self.color_picker.current_color)
-            self.kbd_view.update_keyboard_colors(self.current_device)
-
-    def _on_color_changed(self, color: RGBColor):
-        if not self.current_device:
-            return
-        self.current_device.primary_color = color
-        if isinstance(self.current_device, KeyboardDevice):
-            self.groups_panel.update_ui_from_device()
-            self.kbd_view.update_keyboard_colors(self.current_device)
-
-    def _on_mode_changed(self, mode: LightingMode):
-        if self.current_device:
-            self.current_device.lighting_mode = mode
-            if isinstance(self.current_device, KeyboardDevice):
-                self.kbd_view.update_keyboard_colors(self.current_device)
-
-    def _on_brightness_changed(self, val: int):
-        if self.current_device:
-            self.current_device.brightness = val
-
-    def _on_speed_changed(self, val: int):
-        if self.current_device:
-            self.current_device.speed = val
-
-    def _on_direction_changed(self, val: int):
-        if self.current_device:
-            self.current_device.direction = val
+            success = self.current_device.apply_lighting(group_id)
+            if success:
+                self.profile_mgr.save_device_state(self.current_device)
+                QMessageBox.information(
+                    self,
+                    "Efecto Aplicado",
+                    f"✅ Efecto aplicado con éxito a:\n{self.current_device.display_name}"
+                )
+            else:
+                QMessageBox.warning(
+                    self,
+                    "Aviso de Hardware",
+                    f"No se pudo escribir en {self.current_device.hidraw_path}."
+                )
 
     def _on_apply_clicked(self):
         """Commit current configuration to physical hardware."""
@@ -372,7 +297,6 @@ class MainWindow(QMainWindow):
         if not cur_profile:
             cur_profile = "MiPerfil"
 
-        # Build data
         data = {
             "name": cur_profile,
             "description": "Perfil personalizado por usuario",
@@ -415,7 +339,6 @@ class MainWindow(QMainWindow):
         QMessageBox.information(self, "Comando Copiado", f"Comando copiado al portapapeles:\n\n{cmd}")
 
     def _poll_battery(self):
-        """Periodically refresh battery levels."""
         for dev in self.devices:
             if isinstance(dev, MouseDevice):
                 dev.refresh_battery()

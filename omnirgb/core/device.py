@@ -120,11 +120,41 @@ class KeyboardDevice(BaseDevice):
         # Custom Key Groups {group_id: KeyGroup}
         self.groups: Dict[str, KeyGroup] = {}
 
-    def create_group(self, name: str, color: RGBColor, keys: Optional[List[str]] = None) -> KeyGroup:
-        """Create a new key group. Generates a unique group ID and enforces key exclusivity."""
+    def get_base_group(self) -> KeyGroup:
+        """Get or initialize the base group (Grupo 1: Todo el Teclado)."""
+        if "base_group" not in self.groups:
+            self.groups["base_group"] = KeyGroup(
+                id="base_group",
+                name="Grupo 1 (Todo el Teclado)",
+                color=self.primary_color,
+                effect=self.lighting_mode,
+                brightness=self.brightness,
+                speed=self.speed,
+                is_base=True,
+                keys=[]
+            )
+        return self.groups["base_group"]
+
+    def create_group(
+        self,
+        name: str,
+        color: RGBColor,
+        keys: Optional[List[str]] = None,
+        effect: LightingMode = LightingMode.STATIC
+    ) -> KeyGroup:
+        """Create a new custom key group. Enforces key exclusivity across custom groups."""
         import uuid
         group_id = f"group_{uuid.uuid4().hex[:8]}"
-        group = KeyGroup(id=group_id, name=name, color=color, keys=[])
+        group = KeyGroup(
+            id=group_id,
+            name=name,
+            color=color,
+            keys=[],
+            effect=effect,
+            brightness=self.brightness,
+            speed=self.speed,
+            is_base=False
+        )
         self.groups[group_id] = group
         if keys:
             for k in keys:
@@ -132,7 +162,9 @@ class KeyboardDevice(BaseDevice):
         return group
 
     def delete_group(self, group_id: str) -> bool:
-        """Delete a key group by ID."""
+        """Delete a key group by ID (base_group cannot be deleted)."""
+        if group_id == "base_group":
+            return False
         if group_id in self.groups:
             del self.groups[group_id]
             return True
@@ -141,13 +173,13 @@ class KeyboardDevice(BaseDevice):
     def add_key_to_group(self, group_id: str, key_id: str):
         """
         Add a key to a specific group.
-        Enforces mutual exclusivity: if key_id is in any other group, it is removed from that group.
+        Enforces mutual exclusivity: if key_id is in any other custom group, it is removed from that group.
         """
-        if group_id not in self.groups:
+        if group_id not in self.groups or group_id == "base_group":
             return
-        # Remove from any other group
+        # Remove from any other custom group
         for gid, grp in self.groups.items():
-            if gid != group_id and key_id in grp.keys:
+            if gid != group_id and not grp.is_base and key_id in grp.keys:
                 grp.keys.remove(key_id)
         # Add to target group if not already present
         if key_id not in self.groups[group_id].keys:
@@ -160,7 +192,7 @@ class KeyboardDevice(BaseDevice):
 
     def toggle_key_in_group(self, group_id: str, key_id: str):
         """Toggle key in group: if it is in the group, remove it. Otherwise add it (and remove from others)."""
-        if group_id not in self.groups:
+        if group_id not in self.groups or group_id == "base_group":
             return
         if key_id in self.groups[group_id].keys:
             self.remove_key_from_group(group_id, key_id)
@@ -168,22 +200,26 @@ class KeyboardDevice(BaseDevice):
             self.add_key_to_group(group_id, key_id)
 
     def get_group_for_key(self, key_id: str) -> Optional[KeyGroup]:
-        """Find which group a key belongs to, if any."""
+        """Find which custom group a key belongs to, if any."""
         for grp in self.groups.values():
-            if key_id in grp.keys:
+            if not grp.is_base and key_id in grp.keys:
                 return grp
         return None
 
     def get_effective_key_color(self, key_id: str) -> RGBColor:
         """
         Priority Rule:
-        If key_id belongs to a group, the group's color has absolute priority.
-        Otherwise, returns self.primary_color (general keyboard color).
+        If key_id belongs to a custom group, that group's color has absolute priority.
+        Otherwise, returns self.primary_color (general keyboard color / Grupo 1).
         """
         grp = self.get_group_for_key(key_id)
         if grp:
             return grp.color
         return self.primary_color
+
+    def apply_lighting(self, target_group_id: Optional[str] = None) -> bool:
+        """Override in hardware driver subclasses."""
+        return True
 
     def get_effective_color_map(self, all_keys: List[str]) -> Dict[str, RGBColor]:
         """Returns a dict mapping every key to its effective color."""

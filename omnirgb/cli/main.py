@@ -10,6 +10,7 @@ from omnirgb.core.detector import PeripheralDetector
 from omnirgb.core.enums import DeviceType, KeyboardZone, LightingMode, RGBColor
 from omnirgb.core.device import KeyboardDevice, MouseDevice
 from omnirgb.core.profile import ProfileManager
+from omnirgb.core.layout import parse_keys_from_input, get_key_display_label
 
 def format_color(hex_str: str) -> str:
     """Return ANSI color preview."""
@@ -164,21 +165,29 @@ def cmd_group(args):
             print("  No hay grupos configurados actualmente.")
         for g in target.groups.values():
             color_prev = format_color(g.color.to_hex())
-            print(f"  • [{g.name}] (Color: {color_prev}) — {len(g.keys)} teclas:")
-            print(f"      {', '.join(g.keys)}")
+            key_labels = [get_key_display_label(k) for k in g.keys]
+            keys_str = ", ".join(key_labels) if key_labels else "(Todo el teclado)"
+            print(f"  • [{g.name}] (Efecto: {g.effect.value} | Color: {color_prev}) — {len(g.keys)} teclas:")
+            print(f"      {keys_str}")
         return
 
     if args.add:
         name = args.add
         hex_col = args.color or "#00FF66"
         color = RGBColor.from_hex(hex_col)
-        keys_list = [k.strip().upper() for k in args.keys.split(",")] if args.keys else []
-        norm_keys = [k if k.startswith("KEY_") else f"KEY_{k}" for k in keys_list]
+        norm_keys = parse_keys_from_input(args.keys) if args.keys else []
 
-        target.create_group(name=name, color=color, keys=norm_keys)
+        effect = LightingMode.STATIC
+        if hasattr(args, "effect") and args.effect:
+            for em in LightingMode:
+                if args.effect.strip().lower() in [em.value.lower(), em.name.lower()]:
+                    effect = em
+                    break
+
+        target.create_group(name=name, color=color, keys=norm_keys, effect=effect)
         ok = target.apply_lighting()
         mgr.save_device_state(target)
-        print(f"✅ Grupo '{name}' creado con {len(norm_keys)} teclas y color {format_color(hex_col)}.")
+        print(f"✅ Grupo '{name}' creado con {len(norm_keys)} teclas, efecto '{effect.value}' y color {format_color(hex_col)}.")
         if not ok:
             print(f"⚠️  No se pudo escribir en el hardware de {target.display_name}. Requiere permisos udev.")
         return
@@ -264,12 +273,13 @@ def main():
     p_prof.set_defaults(func=cmd_profile)
 
     # group
-    p_grp = sub.add_parser("group", help="Administrar grupos de teclas y colores prioritarios")
+    p_grp = sub.add_parser("group", help="Administrar grupos de teclas, efectos y colores prioritarios")
     p_grp.add_argument("--device", "-d", default="keyboard", help="Dispositivo teclado (royuan, evision, keyboard)")
     p_grp.add_argument("--list", "-l", action="store_true", help="Listar grupos de teclas")
     p_grp.add_argument("--add", "-a", type=str, help="Nombre del nuevo grupo")
+    p_grp.add_argument("--effect", "-e", type=str, default="Static", help="Efecto (Static, Breathing, Color Wave, Rainbow Circle...)")
     p_grp.add_argument("--color", "-c", type=str, help="Color del grupo en formato HEX (#00FF00)")
-    p_grp.add_argument("--keys", "-k", type=str, help="Teclas separadas por comas (ej. W,A,S,D)")
+    p_grp.add_argument("--keys", "-k", type=str, help="Teclas o texto escrito (ej: asdw o W,A,S,D)")
     p_grp.add_argument("--remove", "-r", type=str, help="Nombre o ID del grupo a eliminar")
     p_grp.set_defaults(func=cmd_group)
 

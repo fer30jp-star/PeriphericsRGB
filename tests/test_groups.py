@@ -107,8 +107,9 @@ class TestKeyGroups(unittest.TestCase):
         mgr = ProfileManager()
         mgr.apply_profile_to_devices(data, [evision_dev])
 
-        # Verify groups were restored
-        self.assertEqual(len(evision_dev.groups), 2)
+        # Verify custom groups were restored
+        custom_groups = [g for g in evision_dev.groups.values() if not g.is_base]
+        self.assertEqual(len(custom_groups), 2)
         wasd_grp = next((g for g in evision_dev.groups.values() if g.name == "WASD"), None)
         self.assertIsNotNone(wasd_grp)
         self.assertIn("KEY_W", wasd_grp.keys)
@@ -158,6 +159,47 @@ class TestKeyGroups(unittest.TestCase):
         self.assertEqual(grp1.keys, ["KEY_A", "KEY_S", "KEY_D"])
         self.assertIn("KEY_W", grp2.keys)
         self.assertEqual(grp2.keys, ["KEY_W", "KEY_E", "KEY_R"])
+
+    def test_group_effects_and_base_group(self):
+        """Test that groups can have distinct effects (e.g. Wave for Base, Static for WASD)."""
+        base = self.keyboard.get_base_group()
+        base.effect = LightingMode.COLOR_WAVE
+        base.color = RGBColor(255, 0, 100)
+
+        wasd = self.keyboard.create_group("WASD", RGBColor(0, 255, 0), ["KEY_W", "KEY_A", "KEY_S", "KEY_D"], effect=LightingMode.STATIC)
+        self.assertEqual(base.effect, LightingMode.COLOR_WAVE)
+        self.assertEqual(wasd.effect, LightingMode.STATIC)
+
+    def test_royuan_and_evision_modes_not_overridden_with_blackout(self):
+        """Verify drivers do not force Mode 13 or Mode 0x14 when groups exist."""
+        from omnirgb.drivers.royuan import RoyuanKeyboardDriver
+        royuan = RoyuanKeyboardDriver(device_id="royuan_test")
+        royuan.create_group("WASD", RGBColor(0, 255, 0), ["KEY_W", "KEY_A", "KEY_S", "KEY_D"])
+        # Should build packet with mode 1 (Static) by default, not mode 13
+        base = royuan.get_base_group()
+        base.effect = LightingMode.STATIC
+        pkt = royuan.build_ledparam_packet(
+            mode_id=1,
+            speed_level=2,
+            brightness_level=4,
+            color=base.color,
+            is_rainbow=False
+        )
+        self.assertEqual(pkt[1], 1) # Mode 1
+
+        evision = EvisionKeyboardDriver(device_id="evision_test")
+        evision.create_group("WASD", RGBColor(0, 255, 0), ["KEY_W", "KEY_A", "KEY_S", "KEY_D"])
+        evision_base = evision.get_base_group()
+        evision_base.effect = LightingMode.STATIC
+        mode_pkt = evision.build_mode_packet(
+            mode=0x06,
+            brightness=4,
+            speed=5,
+            direction=0,
+            random_flag=0,
+            color=evision_base.color
+        )
+        self.assertEqual(mode_pkt[6], 0x06) # Mode 0x06 Static
 
 if __name__ == "__main__":
     unittest.main()

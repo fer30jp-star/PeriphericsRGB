@@ -141,16 +141,46 @@ class RoyuanKeyboardDriver(KeyboardDevice):
         except Exception as e:
             return False
 
-    def apply_lighting(self) -> bool:
-        """Apply current lighting mode to ROYUAN keyboard."""
-        has_active_groups = bool(self.groups and any(g.keys for g in self.groups.values()))
-        if has_active_groups or self.lighting_mode in [LightingMode.SECTORS, LightingMode.CUSTOM_MATRIX]:
-            mode_id = 13 # Custom / user picture mode
+    def _ensure_valid_hidraw_path(self):
+        """Auto-rebind to active hidraw endpoint if device re-enumerated."""
+        if not self.hidraw_path or not os.path.exists(self.hidraw_path):
+            from omnirgb.core.detector import PeripheralDetector
+            for d in PeripheralDetector.scan():
+                if d.vendor_id == self.vendor_id and d.product_id == self.product_id:
+                    self.hidraw_path = d.hidraw_path
+                    break
+
+    def apply_lighting(self, target_group_id: Optional[str] = None) -> bool:
+        """Apply lighting configuration to ROYUAN keyboard."""
+        self._ensure_valid_hidraw_path()
+
+        target_group = None
+        if target_group_id and target_group_id in self.groups:
+            target_group = self.groups[target_group_id]
+        elif target_group_id == "base_group":
+            target_group = self.get_base_group()
         else:
-            mode_id = ROYUAN_MODES.get(self.lighting_mode, 1)
-        speed_idx = int(self.speed / 25) # 0..4
-        bright_idx = int(self.brightness / 25) # 0..4
-        is_rainbow = (self.lighting_mode in [
+            # Check if any custom group is selected or fall back to base group
+            base = self.get_base_group()
+            custom_groups = [g for g in self.groups.values() if not g.is_base and g.keys]
+            # If a custom group is explicitly marked or present, use base or custom as appropriate
+            target_group = base
+
+        if target_group:
+            mode = target_group.effect
+            color = target_group.color
+            bright = target_group.brightness
+            speed = target_group.speed
+        else:
+            mode = self.lighting_mode
+            color = self.primary_color
+            bright = self.brightness
+            speed = self.speed
+
+        mode_id = ROYUAN_MODES.get(mode, 1)
+        speed_idx = max(0, min(4, int(speed / 25)))
+        bright_idx = max(0, min(4, int(bright / 25)))
+        is_rainbow = (mode in [
             LightingMode.COLOR_WAVE,
             LightingMode.SPECTRUM_CYCLE,
             LightingMode.RAINBOW_CIRCLE
@@ -160,7 +190,7 @@ class RoyuanKeyboardDriver(KeyboardDevice):
             mode_id=mode_id,
             speed_level=speed_idx,
             brightness_level=bright_idx,
-            color=self.primary_color,
+            color=color,
             is_rainbow=is_rainbow
         )
         return self.send_feature_report(bytes(packet))
