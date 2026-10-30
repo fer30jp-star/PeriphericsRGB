@@ -252,3 +252,126 @@ def get_all_keys_in_layout(layout: List[List[KeyDef]]) -> List[KeyDef]:
 def get_layout_key_ids(layout: List[List[KeyDef]]) -> List[str]:
     """Return list of key IDs for the layout."""
     return [k.id for k in get_all_keys_in_layout(layout)]
+
+# Quick mapping of Key ID -> KeyDef
+_KEY_DEF_MAP: Dict[str, KeyDef] = {
+    k.id: k for k in get_all_keys_in_layout(FULL_104_LAYOUT)
+}
+
+def get_key_display_label(key_id: str) -> str:
+    """Return clean human-readable label for a key ID, e.g. KEY_W -> 'W'."""
+    if key_id in _KEY_DEF_MAP:
+        return _KEY_DEF_MAP[key_id].label
+    if key_id.startswith("KEY_"):
+        return key_id[4:]
+    return key_id
+
+def normalize_key_str(s: str) -> Optional[str]:
+    """Normalize user-typed key string or character into standard KEY_... identifier."""
+    s = s.strip()
+    if not s:
+        return None
+    upper = s.upper()
+
+    synonyms = {
+        "ESPACIO": "KEY_SPACE", "SPACE": "KEY_SPACE",
+        "ENTER": "KEY_ENTER", "INTRO": "KEY_ENTER", "RETURN": "KEY_ENTER",
+        "ESC": "KEY_ESC", "ESCAPE": "KEY_ESC",
+        "TAB": "KEY_TAB",
+        "CAPS": "KEY_CAPS", "BLOQMAYUS": "KEY_CAPS", "BLOQ": "KEY_CAPS",
+        "SHIFT": "KEY_LSHIFT", "LSHIFT": "KEY_LSHIFT", "RSHIFT": "KEY_RSHIFT",
+        "CTRL": "KEY_LCTRL", "CONTROL": "KEY_LCTRL", "LCTRL": "KEY_LCTRL", "RCTRL": "KEY_RCTRL",
+        "ALT": "KEY_LALT", "LALT": "KEY_LALT", "RALT": "KEY_RALT", "ALTGR": "KEY_RALT",
+        "BACKSPACE": "KEY_BACKSPACE", "BORRAR": "KEY_BACKSPACE",
+        "UP": "KEY_UP", "ARRIBA": "KEY_UP",
+        "DOWN": "KEY_DOWN", "ABAJO": "KEY_DOWN",
+        "LEFT": "KEY_LEFT", "IZQUIERDA": "KEY_LEFT",
+        "RIGHT": "KEY_RIGHT", "DERECHA": "KEY_RIGHT",
+        "INS": "KEY_INS", "INSERT": "KEY_INS",
+        "DEL": "KEY_DEL", "SUPR": "KEY_DEL", "DELETE": "KEY_DEL",
+        "HOME": "KEY_HOME", "INICIO": "KEY_HOME",
+        "END": "KEY_END", "FIN": "KEY_END",
+        "PGUP": "KEY_PGUP", "REPAG": "KEY_PGUP",
+        "PGDN": "KEY_PGDN", "AVPAG": "KEY_PGDN",
+        "PRTSC": "KEY_PRTSC", "IMPPNT": "KEY_PRTSC",
+        "SCRLK": "KEY_SCRLK", "PAUSE": "KEY_PAUSE",
+        "NUMLOCK": "KEY_NUM_LOCK", "BLOQNUM": "KEY_NUM_LOCK"
+    }
+    if upper in synonyms:
+        return synonyms[upper]
+
+    if upper.startswith("KEY_"):
+        return upper if upper in _KEY_DEF_MAP else None
+
+    # Function keys F1-F12
+    if upper.startswith("F") and upper[1:].isdigit():
+        fid = f"KEY_{upper}"
+        return fid if fid in _KEY_DEF_MAP else None
+
+    # Single character: letters, numbers, symbols
+    if len(s) == 1:
+        if "A" <= upper <= "Z":
+            fid = f"KEY_{upper}"
+            return fid if fid in _KEY_DEF_MAP else None
+        if "0" <= s <= "9":
+            fid = f"KEY_{s}"
+            return fid if fid in _KEY_DEF_MAP else None
+
+        symbols = {
+            "`": "KEY_GRAVE", "~": "KEY_GRAVE",
+            "-": "KEY_MINUS", "_": "KEY_MINUS",
+            "=": "KEY_EQUAL", "+": "KEY_EQUAL",
+            "[": "KEY_LBRACKET", "{": "KEY_LBRACKET",
+            "]": "KEY_RBRACKET", "}": "KEY_RBRACKET",
+            "\\": "KEY_BACKSLASH", "|": "KEY_BACKSLASH",
+            ";": "KEY_SEMICOLON", ":": "KEY_SEMICOLON",
+            "'": "KEY_QUOTE", '"': "KEY_QUOTE",
+            ",": "KEY_COMMA", "<": "KEY_COMMA",
+            ".": "KEY_DOT", ">": "KEY_DOT",
+            "/": "KEY_SLASH", "?": "KEY_SLASH",
+            " ": "KEY_SPACE"
+        }
+        return symbols.get(s)
+
+    cand = f"KEY_{upper}"
+    if cand in _KEY_DEF_MAP:
+        return cand
+    return None
+
+def parse_keys_from_input(text: str) -> List[str]:
+    """
+    Parse a string of typed keys (e.g. 'asdw', 'w, a, s, d', '1234', 'space enter').
+    Returns an ordered list of valid KEY_... identifiers without duplicates.
+    """
+    text = text.strip()
+    if not text:
+        return []
+
+    # If the user typed space-separated or comma-separated tokens
+    if "," in text or " " in text:
+        tokens = [t.strip() for t in text.replace(",", " ").split() if t.strip()]
+        result = []
+        for t in tokens:
+            k = normalize_key_str(t)
+            if k and k not in result:
+                result.append(k)
+        return result
+
+    # Check if whole string matches a special single key (like 'Space', 'Enter', 'F1')
+    single = normalize_key_str(text)
+    special_words = [
+        "SPACE", "ESPACIO", "ENTER", "INTRO", "RETURN", "SHIFT",
+        "CTRL", "CONTROL", "ALT", "TAB", "CAPS", "BLOQMAYUS",
+        "BACKSPACE", "BORRAR", "ESC", "ESCAPE", "INSERT", "DELETE"
+    ]
+    if single and (text.upper() in special_words or (text.upper().startswith("F") and text[1:].isdigit())):
+        return [single]
+
+    # Otherwise, treat as character stream (e.g. 'asdw' -> KEY_A, KEY_S, KEY_D, KEY_W)
+    result = []
+    for ch in text:
+        k = normalize_key_str(ch)
+        if k and k not in result:
+            result.append(k)
+    return result
+

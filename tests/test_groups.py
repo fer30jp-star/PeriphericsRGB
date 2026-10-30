@@ -9,6 +9,7 @@ from omnirgb.core.enums import RGBColor, KeyGroup, LightingMode
 from omnirgb.core.device import KeyboardDevice
 from omnirgb.core.profile import ProfileManager
 from omnirgb.drivers.evision import EvisionKeyboardDriver
+from omnirgb.core.layout import parse_keys_from_input, get_key_display_label, normalize_key_str
 
 class TestKeyGroups(unittest.TestCase):
 
@@ -116,6 +117,47 @@ class TestKeyGroups(unittest.TestCase):
         # Verify effective color priority on restored device
         self.assertEqual(evision_dev.get_effective_key_color("KEY_W"), RGBColor.from_hex("#00FF80"))
         self.assertEqual(evision_dev.get_effective_key_color("KEY_SPACE"), RGBColor(255, 0, 0))
+
+    def test_parse_typed_keys_input(self):
+        """Test parsing strings of keys typed by user into standard identifiers."""
+        self.assertEqual(
+            parse_keys_from_input("asdw"),
+            ["KEY_A", "KEY_S", "KEY_D", "KEY_W"]
+        )
+        self.assertEqual(
+            parse_keys_from_input("w, a, s, d"),
+            ["KEY_W", "KEY_A", "KEY_S", "KEY_D"]
+        )
+        self.assertEqual(
+            parse_keys_from_input("1234"),
+            ["KEY_1", "KEY_2", "KEY_3", "KEY_4"]
+        )
+        self.assertEqual(
+            parse_keys_from_input("space"),
+            ["KEY_SPACE"]
+        )
+
+    def test_typed_keys_exclusivity_across_groups(self):
+        """
+        Test that typing keys into a second group automatically removes any duplicate keys
+        from previous groups.
+        """
+        # User types 'asdw' into Grupo 1
+        keys_grp1 = parse_keys_from_input("asdw")
+        grp1 = self.keyboard.create_group("Grupo 1", RGBColor(0, 255, 0), keys_grp1)
+        self.assertEqual(grp1.keys, ["KEY_A", "KEY_S", "KEY_D", "KEY_W"])
+
+        # User creates Grupo 2 and types 'w e r'
+        grp2 = self.keyboard.create_group("Grupo 2", RGBColor(0, 0, 255), [])
+        keys_grp2 = parse_keys_from_input("w e r")
+        for k in keys_grp2:
+            self.keyboard.add_key_to_group(grp2.id, k)
+
+        # KEY_W must have been removed from Grupo 1 and only exist in Grupo 2
+        self.assertNotIn("KEY_W", grp1.keys)
+        self.assertEqual(grp1.keys, ["KEY_A", "KEY_S", "KEY_D"])
+        self.assertIn("KEY_W", grp2.keys)
+        self.assertEqual(grp2.keys, ["KEY_W", "KEY_E", "KEY_R"])
 
 if __name__ == "__main__":
     unittest.main()

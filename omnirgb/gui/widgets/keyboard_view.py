@@ -109,7 +109,7 @@ class VisualKeyboardView(QWidget):
         header_layout = QHBoxLayout()
         header_layout.setSpacing(10)
 
-        lbl_title = QLabel("TECLADO VIRTUAL E INTERACTIVO")
+        lbl_title = QLabel("TECLADO VIRTUAL (REFERENCIA VISUAL)")
         lbl_title.setObjectName("section_title")
         header_layout.addWidget(lbl_title)
 

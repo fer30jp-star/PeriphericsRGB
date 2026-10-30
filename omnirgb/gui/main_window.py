@@ -276,17 +276,14 @@ class MainWindow(QMainWindow):
             self.current_device.primary_color = color
             self.color_picker.set_color(color)
             self.kbd_view.update_keyboard_colors(self.current_device)
-            self.current_device.apply_lighting()
 
     def _on_groups_updated(self):
         if isinstance(self.current_device, KeyboardDevice):
             self.kbd_view.update_keyboard_colors(self.current_device)
-            self.current_device.apply_lighting()
 
     def _on_key_toggled(self, key_id: str):
         if isinstance(self.current_device, KeyboardDevice):
             self.groups_panel.update_ui_from_device()
-            self.current_device.apply_lighting()
 
     def _on_zone_selected(self, zone: KeyboardZone):
         if isinstance(self.current_device, KeyboardDevice):
@@ -339,6 +336,7 @@ class MainWindow(QMainWindow):
             self.current_device.apply_polling_rate()
 
         if success:
+            self.profile_mgr.save_device_state(self.current_device)
             QMessageBox.information(
                 self,
                 "Configuración Aplicada",
