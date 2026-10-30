@@ -1,38 +1,56 @@
 """
 OmniRGB - Groups & Effects Panel Widget
 Complete control center for keyboards:
-- Grupo 1 (Todo el teclado / Base) with its own effect, color, speed, brightness.
-- Custom Groups (specific keys typed by the user, e.g. 'asdw') with priority, exclusive key allocation, and dedicated effects.
-- Direct hardware application without confusing or non-functional visual representations.
+- Hardware Lighting Effects (Matrix Rain, Color Wave, Breathing, Starlight, Meteor, etc.)
+- Multi-Color & Spectrum Modes (Single Color, Full Spectrum RGB / Rainbow, Harmonious Dual Palette)
+- Harmonious Color Presets Bar (Matrix Cyber, Cyberpunk, Synthwave, Tokyo Night, etc.)
+- LED Animation & Color Transition Speed Slider (0-100%)
+- Authentic Redragon K585 DITI OEM Game Presets (FPS, MMO, MOBA, RTS, Native Matrix)
+- Secondary Collapsible Key Groups Manager (with priority rule and typed recording)
 """
 
 from typing import Optional, List, Dict
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QComboBox, QSlider, QFrame, QScrollArea, QLineEdit,
-    QColorDialog, QInputDialog, QMessageBox, QSizePolicy
+    QColorDialog, QInputDialog, QMessageBox, QSizePolicy,
+    QGridLayout, QButtonGroup, QRadioButton
 )
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QKeyEvent
 
-from omnirgb.core.enums import RGBColor, LightingMode, KeyGroup
+from omnirgb.core.enums import (
+    RGBColor, LightingMode, ColorMode, KeyGroup,
+    POPULAR_COLOR_PRESETS, ColorPreset
+)
 from omnirgb.core.device import KeyboardDevice
 from omnirgb.core.layout import (
     normalize_key_str, parse_keys_from_input, get_key_display_label
 )
+from omnirgb.drivers.evision import OEM_K585_PRESETS
 
 AVAILABLE_EFFECTS = [
-    ("Estático (Color Fijo)", LightingMode.STATIC),
-    ("Olas de Color (Color Wave)", LightingMode.COLOR_WAVE),
-    ("Respiración (Breathing)", LightingMode.BREATHING),
-    ("Ciclo de Espectro (Spectrum Cycle)", LightingMode.SPECTRUM_CYCLE),
-    ("Círculo Arcoíris (Rainbow Circle)", LightingMode.RAINBOW_CIRCLE),
-    ("Reactivo Ondas (Reactive Ripple)", LightingMode.REACTIVE_RIPPLE),
-    ("Reactivo Línea (Reactive Line)", LightingMode.REACTIVE_LINE),
-    ("Lluvia de Estrellas (Starlight)", LightingMode.STARLIGHT),
-    ("Huracán / Espiral (Hurricane)", LightingMode.HURRICANE),
-    ("Visor / Escaneo (Visor)", LightingMode.VISOR),
-    ("Apagado (Off)", LightingMode.OFF),
+    ("🌧️ Lluvia Matrix (Digital Rain)", LightingMode.DIGITAL_RAIN),
+    ("🌊 Olas de Color (Color Wave)", LightingMode.COLOR_WAVE),
+    ("🌬️ Respiración (Breathing)", LightingMode.BREATHING),
+    ("🔮 Ciclo de Espectro (Spectrum Cycle)", LightingMode.SPECTRUM_CYCLE),
+    ("💫 Círculo Arcoíris (Rainbow Circle)", LightingMode.RAINBOW_CIRCLE),
+    ("🌠 Meteorito / Estrellas Fugaces (Meteor)", LightingMode.METEOR),
+    ("☁️ Nubes Ondulantes (Clouds Fly)", LightingMode.CLOUDS),
+    ("🌸 Florecimiento (Flowers)", LightingMode.FLOWERS),
+    ("💧 Reactivo Ondas (Reactive Ripple)", LightingMode.REACTIVE_RIPPLE),
+    ("⚡ Reactivo Línea (Reactive Line)", LightingMode.REACTIVE_LINE),
+    ("✨ Lluvia de Estrellas (Starlight)", LightingMode.STARLIGHT),
+    ("🌀 Huracán / Espiral (Hurricane)", LightingMode.HURRICANE),
+    ("👁️ Visor / Escaneo (Visor)", LightingMode.VISOR),
+    ("🚀 Rápido y Furioso (Fast & Furious)", LightingMode.FAST_FURIOUS),
+    ("🛤️ Caminos Sinuosos (Winding Paths)", LightingMode.WINDING_PATHS),
+    ("⚖️ Juicio de Luz (Trial of Light)", LightingMode.TRIAL_LIGHT),
+    ("⛰️ Centro a Extremos (Surmount)", LightingMode.SURMOUNT),
+    ("↔️ Doble Dirección (Both Ways)", LightingMode.BOTH_WAYS),
+    ("🔋 Acumulación (Accumulate)", LightingMode.ACCUMULATE),
+    ("💡 Estático (Color Fijo)", LightingMode.STATIC),
+    ("⛔ Apagado (Off)", LightingMode.OFF),
 ]
 
 class KeyRecorderInput(QLineEdit):
@@ -46,14 +64,14 @@ class KeyRecorderInput(QLineEdit):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setPlaceholderText("Teclea aquí (ej: asdw) o escribe las letras y pulsa Enter...")
+        self.setPlaceholderText("Teclea aquí (ej: asdw) o escribe las teclas y pulsa Enter...")
         self.setStyleSheet("""
             QLineEdit {
                 background-color: #0b0e14;
                 color: #58a6ff;
                 border: 2px solid #30363d;
                 border-radius: 6px;
-                padding: 8px 12px;
+                padding: 7px 12px;
                 font-family: monospace;
                 font-size: 13px;
                 font-weight: bold;
@@ -129,10 +147,10 @@ class KeyRecorderInput(QLineEdit):
 
 class GroupsEffectsPanelWidget(QWidget):
     """
-    Integrated Functional Controller for Keyboard Groups and Lighting Effects.
+    Integrated Controller for Keyboard Effects, Multi-Color Modes, Presets, and Groups.
     """
     settings_changed = Signal()
-    apply_requested = Signal(str) # Emits group_id to apply to hardware
+    apply_requested = Signal(str) # Emits group_id or base to apply to hardware
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -141,69 +159,111 @@ class GroupsEffectsPanelWidget(QWidget):
         self._init_ui()
 
     def _init_ui(self):
-        main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(12, 12, 12, 12)
-        main_layout.setSpacing(14)
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+
+        # Scroll area enclosing all panels
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
+
+        container = QWidget()
+        main_layout = QVBoxLayout(container)
+        main_layout.setContentsMargins(10, 8, 10, 8)
+        main_layout.setSpacing(12)
 
         # ======================================================================
-        # 1. GRUPO 1: TODO EL TECLADO (BASE GLOBAL)
+        # 1. PANEL PRINCIPAL: EFECTOS DE HARDWARE, VELOCIDAD Y MODO DE COLOR
         # ======================================================================
-        frame_base = QFrame()
-        frame_base.setStyleSheet("""
-            QFrame#frame_base {
+        frame_main = QFrame()
+        frame_main.setStyleSheet("""
+            QFrame#frame_main {
                 background-color: #0d1117;
                 border: 2px solid #1f6feb;
                 border-radius: 10px;
-                padding: 12px;
+                padding: 14px;
             }
         """)
-        frame_base.setObjectName("frame_base")
-        layout_base = QVBoxLayout(frame_base)
-        layout_base.setSpacing(10)
+        frame_main.setObjectName("frame_main")
+        layout_main = QVBoxLayout(frame_main)
+        layout_main.setSpacing(12)
 
-        # Title & Status
-        row_title_base = QHBoxLayout()
-        lbl_base_title = QLabel("🌐 GRUPO 1 — TODO EL TECLADO (BASE GLOBAL)")
-        lbl_base_title.setStyleSheet("font-weight: bold; color: #58a6ff; font-size: 13px;")
-        row_title_base.addWidget(lbl_base_title)
-        row_title_base.addStretch()
+        # Header Title
+        row_title = QHBoxLayout()
+        lbl_title = QLabel("⚡ EFECTOS DE HARDWARE Y COLORES")
+        lbl_title.setStyleSheet("font-weight: bold; color: #58a6ff; font-size: 14px;")
+        row_title.addWidget(lbl_title)
+        row_title.addStretch()
 
-        btn_apply_base = QPushButton("⚡ Aplicar Efecto al Teclado")
-        btn_apply_base.setStyleSheet("""
+        btn_apply_main = QPushButton("⚡ Aplicar Efecto a Hardware")
+        btn_apply_main.setStyleSheet("""
             QPushButton {
-                background-color: #1f6feb;
+                background-color: #238636;
                 color: #ffffff;
                 border: none;
                 border-radius: 6px;
-                padding: 5px 12px;
+                padding: 6px 16px;
                 font-weight: bold;
-                font-size: 11px;
+                font-size: 12px;
             }
-            QPushButton:hover { background-color: #388bfd; }
+            QPushButton:hover { background-color: #2ea043; }
         """)
-        btn_apply_base.clicked.connect(lambda: self._on_apply_group("base_group"))
-        row_title_base.addWidget(btn_apply_base)
-        layout_base.addLayout(row_title_base)
+        btn_apply_main.clicked.connect(lambda: self._on_apply_group("base_group"))
+        row_title.addWidget(btn_apply_main)
+        layout_main.addLayout(row_title)
 
-        # Effect selector and Color row
-        row_controls_base = QHBoxLayout()
-        row_controls_base.setSpacing(10)
+        # Effect selector row
+        row_fx = QHBoxLayout()
+        row_fx.setSpacing(10)
 
-        # Effect selector
-        lbl_eff_base = QLabel("Efecto:")
-        lbl_eff_base.setStyleSheet("color: #8b949e; font-weight: bold; font-size: 11px;")
-        row_controls_base.addWidget(lbl_eff_base)
+        lbl_eff = QLabel("Efecto de Iluminación:")
+        lbl_eff.setStyleSheet("color: #c9d1d9; font-weight: bold; font-size: 12px;")
+        row_fx.addWidget(lbl_eff)
 
-        self.combo_effect_base = QComboBox()
-        self.combo_effect_base.setMinimumWidth(210)
-        self.combo_effect_base.setStyleSheet("""
+        self.combo_effect = QComboBox()
+        self.combo_effect.setMinimumWidth(260)
+        self.combo_effect.setStyleSheet("""
+            QComboBox {
+                background-color: #161b22;
+                color: #ffffff;
+                border: 1px solid #30363d;
+                border-radius: 6px;
+                padding: 6px 12px;
+                font-size: 12px;
+                font-weight: 600;
+            }
+            QComboBox QAbstractItemView {
+                background-color: #161b22;
+                color: #ffffff;
+                selection-background-color: #1f6feb;
+            }
+        """)
+        for name, mode in AVAILABLE_EFFECTS:
+            self.combo_effect.addItem(name, mode)
+        self.combo_effect.currentIndexChanged.connect(self._on_effect_changed)
+        row_fx.addWidget(self.combo_effect)
+
+        row_fx.addStretch()
+        layout_main.addLayout(row_fx)
+
+        # Color Mode row (Single Color | Full Spectrum RGB | Dual Palette)
+        row_col_mode = QHBoxLayout()
+        row_col_mode.setSpacing(12)
+
+        lbl_cm = QLabel("Modo de Color:")
+        lbl_cm.setStyleSheet("color: #c9d1d9; font-weight: bold; font-size: 12px;")
+        row_col_mode.addWidget(lbl_cm)
+
+        self.combo_color_mode = QComboBox()
+        self.combo_color_mode.setMinimumWidth(240)
+        self.combo_color_mode.setStyleSheet("""
             QComboBox {
                 background-color: #161b22;
                 color: #c9d1d9;
                 border: 1px solid #30363d;
                 border-radius: 6px;
-                padding: 6px 10px;
-                font-size: 12px;
+                padding: 5px 10px;
+                font-size: 11px;
                 font-weight: 500;
             }
             QComboBox QAbstractItemView {
@@ -212,102 +272,249 @@ class GroupsEffectsPanelWidget(QWidget):
                 selection-background-color: #30363d;
             }
         """)
-        for name, mode in AVAILABLE_EFFECTS:
-            self.combo_effect_base.addItem(name, mode)
-        self.combo_effect_base.currentIndexChanged.connect(self._on_base_effect_changed)
-        row_controls_base.addWidget(self.combo_effect_base)
+        self.combo_color_mode.addItem("🎨 Color Personalizado Único", ColorMode.SINGLE)
+        self.combo_color_mode.addItem("🌈 Todo el Espectro RGB (Arcoíris)", ColorMode.SPECTRUM)
+        self.combo_color_mode.addItem("🎭 Paleta Armónica Bicolor", ColorMode.DUAL_PALETTE)
+        self.combo_color_mode.currentIndexChanged.connect(self._on_color_mode_changed)
+        row_col_mode.addWidget(self.combo_color_mode)
 
-        # Base Color Swatch & Picker
-        lbl_col_base = QLabel("Color:")
-        lbl_col_base.setStyleSheet("color: #8b949e; font-weight: bold; font-size: 11px;")
-        row_controls_base.addWidget(lbl_col_base)
-
-        self.swatch_base = QLabel()
-        self.swatch_base.setFixedSize(32, 28)
-        self.swatch_base.setStyleSheet(
-            "background-color: #00FFC8; border-radius: 6px; border: 1px solid #ffffff;"
+        # Swatches & Pickers
+        self.swatch_primary = QLabel()
+        self.swatch_primary.setFixedSize(30, 26)
+        self.swatch_primary.setStyleSheet(
+            "background-color: #00FF41; border-radius: 5px; border: 1px solid #ffffff;"
         )
-        row_controls_base.addWidget(self.swatch_base)
+        row_col_mode.addWidget(self.swatch_primary)
 
-        self.btn_color_base = QPushButton("🎨 Elegir Color")
-        self.btn_color_base.setStyleSheet("""
+        self.btn_pick_primary = QPushButton("Elegir Color")
+        self.btn_pick_primary.setStyleSheet("""
             QPushButton {
-                background-color: #21262d;
-                color: #c9d1d9;
-                border: 1px solid #30363d;
-                border-radius: 6px;
-                padding: 6px 12px;
-                font-weight: 500;
-                font-size: 11px;
+                background-color: #21262d; color: #c9d1d9; border: 1px solid #30363d;
+                border-radius: 6px; padding: 5px 10px; font-size: 11px; font-weight: 500;
             }
             QPushButton:hover { background-color: #30363d; color: #ffffff; }
         """)
-        self.btn_color_base.clicked.connect(self._on_pick_base_color)
-        row_controls_base.addWidget(self.btn_color_base)
+        self.btn_pick_primary.clicked.connect(self._on_pick_primary_color)
+        row_col_mode.addWidget(self.btn_pick_primary)
 
-        row_controls_base.addStretch()
-        layout_base.addLayout(row_controls_base)
+        # Secondary color (for dual palette)
+        self.lbl_sec_color = QLabel("Color 2:")
+        self.lbl_sec_color.setStyleSheet("color: #8b949e; font-size: 11px;")
+        row_col_mode.addWidget(self.lbl_sec_color)
 
-        # Brightness and Speed Sliders
-        row_sliders_base = QHBoxLayout()
-        row_sliders_base.setSpacing(12)
+        self.swatch_secondary = QLabel()
+        self.swatch_secondary.setFixedSize(30, 26)
+        self.swatch_secondary.setStyleSheet(
+            "background-color: #003B00; border-radius: 5px; border: 1px solid #ffffff;"
+        )
+        row_col_mode.addWidget(self.swatch_secondary)
 
-        lbl_b_base = QLabel("Brillo:")
-        lbl_b_base.setStyleSheet("color: #8b949e; font-size: 11px;")
-        row_sliders_base.addWidget(lbl_b_base)
+        self.btn_pick_secondary = QPushButton("Elegir Secundario")
+        self.btn_pick_secondary.setStyleSheet("""
+            QPushButton {
+                background-color: #21262d; color: #c9d1d9; border: 1px solid #30363d;
+                border-radius: 6px; padding: 5px 10px; font-size: 11px; font-weight: 500;
+            }
+            QPushButton:hover { background-color: #30363d; color: #ffffff; }
+        """)
+        self.btn_pick_secondary.clicked.connect(self._on_pick_secondary_color)
+        row_col_mode.addWidget(self.btn_pick_secondary)
 
-        self.slider_bright_base = QSlider(Qt.Horizontal)
-        self.slider_bright_base.setRange(0, 100)
-        self.slider_bright_base.setValue(100)
-        self.slider_bright_base.valueChanged.connect(self._on_base_bright_changed)
-        row_sliders_base.addWidget(self.slider_bright_base)
+        row_col_mode.addStretch()
+        layout_main.addLayout(row_col_mode)
 
-        lbl_s_base = QLabel("Velocidad:")
-        lbl_s_base.setStyleSheet("color: #8b949e; font-size: 11px;")
-        row_sliders_base.addWidget(lbl_s_base)
+        # Harmonious Presets Chips Bar
+        box_presets = QVBoxLayout()
+        box_presets.setSpacing(6)
 
-        self.slider_speed_base = QSlider(Qt.Horizontal)
-        self.slider_speed_base.setRange(0, 100)
-        self.slider_speed_base.setValue(50)
-        self.slider_speed_base.valueChanged.connect(self._on_base_speed_changed)
-        row_sliders_base.addWidget(self.slider_speed_base)
+        lbl_presets_title = QLabel("🎨 Paletas de Color Armónicas y Populares (1 Clic):")
+        lbl_presets_title.setStyleSheet("color: #8b949e; font-size: 11px; font-weight: bold;")
+        box_presets.addWidget(lbl_presets_title)
 
-        layout_base.addLayout(row_sliders_base)
-        main_layout.addWidget(frame_base)
+        grid_presets = QGridLayout()
+        grid_presets.setSpacing(6)
+
+        for idx, preset in enumerate(POPULAR_COLOR_PRESETS):
+            btn_p = QPushButton(f"● {preset.name}")
+            p_hex = preset.primary.to_hex()
+            s_hex = preset.secondary.to_hex()
+            btn_p.setToolTip(f"{preset.description}\nPrimario: {p_hex} | Secundario: {s_hex}")
+            btn_p.setStyleSheet(f"""
+                QPushButton {{
+                    background-color: #161b22;
+                    color: {p_hex};
+                    border: 1px solid #30363d;
+                    border-left: 4px solid {p_hex};
+                    border-radius: 5px;
+                    padding: 5px 8px;
+                    font-size: 11px;
+                    font-weight: 600;
+                    text-align: left;
+                }}
+                QPushButton:hover {{
+                    background-color: #21262d;
+                    border-color: {p_hex};
+                }}
+            """)
+            btn_p.clicked.connect(lambda _, p=preset: self._on_apply_preset(p))
+            row = idx // 3
+            col = idx % 3
+            grid_presets.addWidget(btn_p, row, col)
+
+        box_presets.addLayout(grid_presets)
+        layout_main.addLayout(box_presets)
+
+        # Sliders: Speed of Color Change + LED Brightness
+        row_sliders = QHBoxLayout()
+        row_sliders.setSpacing(14)
+
+        # Speed
+        vbox_speed = QVBoxLayout()
+        vbox_speed.setSpacing(4)
+        row_sp_label = QHBoxLayout()
+        lbl_sp_title = QLabel("⚡ Velocidad de Cambio de Color / Animación:")
+        lbl_sp_title.setStyleSheet("color: #c9d1d9; font-size: 11px; font-weight: bold;")
+        row_sp_label.addWidget(lbl_sp_title)
+        self.lbl_speed_val = QLabel("50% (Normal)")
+        self.lbl_speed_val.setStyleSheet("color: #58a6ff; font-size: 11px; font-weight: bold;")
+        row_sp_label.addWidget(self.lbl_speed_val)
+        row_sp_label.addStretch()
+        vbox_speed.addLayout(row_sp_label)
+
+        self.slider_speed = QSlider(Qt.Horizontal)
+        self.slider_speed.setRange(0, 100)
+        self.slider_speed.setValue(50)
+        self.slider_speed.valueChanged.connect(self._on_speed_changed)
+        vbox_speed.addWidget(self.slider_speed)
+        row_sliders.addLayout(vbox_speed)
+
+        # Brightness
+        vbox_bright = QVBoxLayout()
+        vbox_bright.setSpacing(4)
+        row_br_label = QHBoxLayout()
+        lbl_br_title = QLabel("☀️ Brillo de Iluminación:")
+        lbl_br_title.setStyleSheet("color: #c9d1d9; font-size: 11px; font-weight: bold;")
+        row_br_label.addWidget(lbl_br_title)
+        self.lbl_bright_val = QLabel("100% (Máximo)")
+        self.lbl_bright_val.setStyleSheet("color: #3fb950; font-size: 11px; font-weight: bold;")
+        row_br_label.addWidget(self.lbl_bright_val)
+        row_br_label.addStretch()
+        vbox_bright.addLayout(row_br_label)
+
+        self.slider_bright = QSlider(Qt.Horizontal)
+        self.slider_bright.setRange(0, 100)
+        self.slider_bright.setValue(100)
+        self.slider_bright.valueChanged.connect(self._on_bright_changed)
+        vbox_bright.addWidget(self.slider_bright)
+        row_sliders.addLayout(vbox_bright)
+
+        layout_main.addLayout(row_sliders)
+        main_layout.addWidget(frame_main)
 
         # ======================================================================
-        # 2. GRUPOS PERSONALIZADOS (LETRAS / SECTORES PRIORITARIOS)
+        # 2. PANEL DE PRESETS ORIGINALES OEM K585 (REDRAGON OFICIAL)
         # ======================================================================
-        frame_custom = QFrame()
-        frame_custom.setStyleSheet("""
-            QFrame#frame_custom {
+        self.frame_oem = QFrame()
+        self.frame_oem.setStyleSheet("""
+            QFrame#frame_oem {
                 background-color: #0d1117;
-                border: 2px solid #238636;
+                border: 2px solid #8957e5;
                 border-radius: 10px;
                 padding: 12px;
             }
         """)
-        frame_custom.setObjectName("frame_custom")
-        layout_custom = QVBoxLayout(frame_custom)
+        self.frame_oem.setObjectName("frame_oem")
+        layout_oem = QVBoxLayout(self.frame_oem)
+        layout_oem.setSpacing(8)
+
+        row_oem_title = QHBoxLayout()
+        lbl_oem_title = QLabel("🎮 PRESETS DE JUEGO OEM K585 (SOFTWARE ORIGINAL)")
+        lbl_oem_title.setStyleSheet("font-weight: bold; color: #bc8cff; font-size: 13px;")
+        row_oem_title.addWidget(lbl_oem_title)
+        row_oem_title.addStretch()
+        layout_oem.addLayout(row_oem_title)
+
+        lbl_oem_desc = QLabel(
+            "Configuraciones de fábrica extraídas directamente del instalador del Redragon K585 DITI:"
+        )
+        lbl_oem_desc.setStyleSheet("color: #8b949e; font-size: 11px;")
+        layout_oem.addWidget(lbl_oem_desc)
+
+        row_oem_btns = QHBoxLayout()
+        row_oem_btns.setSpacing(8)
+
+        oem_presets_def = [
+            ("fps", "🎯 Modo FPS", "#ff7b72", "WASD y Números 1-5"),
+            ("mmo", "⚔️ Modo MMO", "#7ee787", "Teclas 1-6 y Habilidades"),
+            ("moba", "🛡️ Modo MOBA", "#d29922", "QWER y Hechizos DF"),
+            ("rts", "🏰 Modo RTS", "#79c0ff", "Grupos y Macro-teclas"),
+            ("matrix", "🌧️ Lluvia Matrix", "#00FF65", "Efecto Digital K585"),
+        ]
+
+        for pkey, plabel, pcolor, ptooltip in oem_presets_def:
+            btn_oem = QPushButton(plabel)
+            btn_oem.setToolTip(ptooltip)
+            btn_oem.setStyleSheet(f"""
+                QPushButton {{
+                    background-color: #161b22;
+                    color: {pcolor};
+                    border: 1px solid #30363d;
+                    border-bottom: 2px solid {pcolor};
+                    border-radius: 6px;
+                    padding: 6px 10px;
+                    font-size: 11px;
+                    font-weight: bold;
+                }}
+                QPushButton:hover {{
+                    background-color: #21262d;
+                    border-color: {pcolor};
+                }}
+            """)
+            btn_oem.clicked.connect(lambda _, k=pkey: self._on_apply_oem_preset(k))
+            row_oem_btns.addWidget(btn_oem)
+
+        layout_oem.addLayout(row_oem_btns)
+        main_layout.addWidget(self.frame_oem)
+
+        # ======================================================================
+        # 3. SECCIÓN DE GRUPOS PERSONALIZADOS (COLAPSABLE / OPCIONAL)
+        # ======================================================================
+        self.frame_custom = QFrame()
+        self.frame_custom.setStyleSheet("""
+            QFrame#frame_custom {
+                background-color: #0d1117;
+                border: 1px solid #30363d;
+                border-radius: 10px;
+                padding: 10px 12px;
+            }
+        """)
+        self.frame_custom.setObjectName("frame_custom")
+        layout_custom = QVBoxLayout(self.frame_custom)
         layout_custom.setSpacing(10)
 
-        # Header with Group Selection and Actions
+        # Collapsible header
         row_title_custom = QHBoxLayout()
-        lbl_custom_title = QLabel("⚡ GRUPOS PERSONALIZADOS (LETRAS Y SECTORES CON PRIORIDAD)")
-        lbl_custom_title.setStyleSheet("font-weight: bold; color: #3fb950; font-size: 13px;")
+        lbl_custom_title = QLabel("⚙️ Grupos de Teclas con Prioridad (Avanzado / Opcional)")
+        lbl_custom_title.setStyleSheet("font-weight: bold; color: #8b949e; font-size: 12px;")
         row_title_custom.addWidget(lbl_custom_title)
         row_title_custom.addStretch()
 
-        self.btn_new_group = QPushButton("➕ Crear Nuevo Grupo")
+        self.btn_toggle_groups = QPushButton("▼ Mostrar / Ocultar Grupos")
+        self.btn_toggle_groups.setStyleSheet("""
+            QPushButton {
+                background-color: #21262d; color: #c9d1d9; border: 1px solid #30363d;
+                border-radius: 4px; padding: 4px 8px; font-size: 10px;
+            }
+            QPushButton:hover { background-color: #30363d; color: #ffffff; }
+        """)
+        self.btn_toggle_groups.clicked.connect(self._on_toggle_groups_visibility)
+        row_title_custom.addWidget(self.btn_toggle_groups)
+
+        self.btn_new_group = QPushButton("➕ Nuevo Grupo")
         self.btn_new_group.setStyleSheet("""
             QPushButton {
-                background-color: #238636;
-                color: #ffffff;
-                border: none;
-                border-radius: 6px;
-                padding: 5px 12px;
-                font-weight: bold;
-                font-size: 11px;
+                background-color: #238636; color: #ffffff; border: none;
+                border-radius: 4px; padding: 4px 10px; font-weight: bold; font-size: 10px;
             }
             QPushButton:hover { background-color: #2ea043; }
         """)
@@ -315,221 +522,128 @@ class GroupsEffectsPanelWidget(QWidget):
         row_title_custom.addWidget(self.btn_new_group)
         layout_custom.addLayout(row_title_custom)
 
+        # Container for collapsible group content
+        self.groups_content_widget = QWidget()
+        layout_groups_content = QVBoxLayout(self.groups_content_widget)
+        layout_groups_content.setContentsMargins(0, 4, 0, 0)
+        layout_groups_content.setSpacing(8)
+
         # Active Custom Group Selector Bar
         row_sel_grp = QHBoxLayout()
         row_sel_grp.setSpacing(8)
 
-        lbl_sel_g = QLabel("Grupo Activo:")
-        lbl_sel_g.setStyleSheet("color: #8b949e; font-weight: bold; font-size: 11px;")
-        row_sel_grp.addWidget(lbl_sel_g)
+        lbl_sel_grp = QLabel("Grupo Activo:")
+        lbl_sel_grp.setStyleSheet("color: #8b949e; font-size: 11px;")
+        row_sel_grp.addWidget(lbl_sel_grp)
 
         self.combo_custom_groups = QComboBox()
-        self.combo_custom_groups.setMinimumWidth(200)
+        self.combo_custom_groups.setMinimumWidth(180)
         self.combo_custom_groups.setStyleSheet("""
             QComboBox {
-                background-color: #161b22;
-                color: #ffffff;
-                border: 1px solid #30363d;
-                border-radius: 6px;
-                padding: 5px 10px;
-                font-weight: bold;
-                font-size: 12px;
-            }
-            QComboBox QAbstractItemView {
-                background-color: #161b22;
-                color: #ffffff;
-                selection-background-color: #238636;
+                background-color: #161b22; color: #c9d1d9; border: 1px solid #30363d;
+                border-radius: 6px; padding: 4px 8px; font-size: 11px;
             }
         """)
         self.combo_custom_groups.currentIndexChanged.connect(self._on_custom_group_selected)
         row_sel_grp.addWidget(self.combo_custom_groups)
 
-        self.btn_rename_grp = QPushButton("✏️ Renombrar")
-        self.btn_rename_grp.setStyleSheet("""
-            QPushButton {
-                background-color: #21262d; color: #c9d1d9; border: 1px solid #30363d;
-                border-radius: 6px; padding: 5px 10px; font-size: 11px;
-            }
-            QPushButton:hover { background-color: #30363d; color: #ffffff; }
-        """)
+        self.btn_rename_grp = QPushButton("✏️")
+        self.btn_rename_grp.setToolTip("Renombrar grupo")
+        self.btn_rename_grp.setFixedSize(28, 26)
+        self.btn_rename_grp.setStyleSheet("background-color: #21262d; border: 1px solid #30363d; border-radius: 4px; color: #c9d1d9;")
         self.btn_rename_grp.clicked.connect(self._on_rename_current_group)
         row_sel_grp.addWidget(self.btn_rename_grp)
 
-        self.btn_del_grp = QPushButton("🗑️ Eliminar Grupo")
-        self.btn_del_grp.setStyleSheet("""
-            QPushButton {
-                background-color: #21262d; color: #f85149; border: 1px solid #30363d;
-                border-radius: 6px; padding: 5px 10px; font-size: 11px;
-            }
-            QPushButton:hover { background-color: #da3633; color: #ffffff; }
-        """)
+        self.btn_del_grp = QPushButton("🗑️")
+        self.btn_del_grp.setToolTip("Eliminar grupo")
+        self.btn_del_grp.setFixedSize(28, 26)
+        self.btn_del_grp.setStyleSheet("background-color: #21262d; border: 1px solid #30363d; border-radius: 4px; color: #f85149;")
         self.btn_del_grp.clicked.connect(self._on_delete_current_group)
         row_sel_grp.addWidget(self.btn_del_grp)
 
         row_sel_grp.addStretch()
 
-        self.btn_apply_current_grp = QPushButton("⚡ Aplicar este Grupo al Teclado")
+        self.btn_apply_current_grp = QPushButton("⚡ Aplicar Solo a Este Grupo")
         self.btn_apply_current_grp.setStyleSheet("""
             QPushButton {
-                background-color: #238636;
-                color: #ffffff;
-                border: none;
-                border-radius: 6px;
-                padding: 5px 12px;
-                font-weight: bold;
-                font-size: 11px;
+                background-color: #238636; color: #ffffff; border: none;
+                border-radius: 5px; padding: 4px 10px; font-size: 11px; font-weight: bold;
             }
             QPushButton:hover { background-color: #2ea043; }
         """)
         self.btn_apply_current_grp.clicked.connect(self._on_apply_active_custom_group)
         row_sel_grp.addWidget(self.btn_apply_current_grp)
+        layout_groups_content.addLayout(row_sel_grp)
 
-        layout_custom.addLayout(row_sel_grp)
+        # Custom Group Effect and Color Row
+        row_cust_ctrl = QHBoxLayout()
+        row_cust_ctrl.setSpacing(10)
 
-        # Group Effect & Color Configuration
-        row_grp_eff_col = QHBoxLayout()
-        row_grp_eff_col.setSpacing(10)
-
-        lbl_g_eff = QLabel("Efecto del Grupo:")
-        lbl_g_eff.setStyleSheet("color: #8b949e; font-weight: bold; font-size: 11px;")
-        row_grp_eff_col.addWidget(lbl_g_eff)
+        lbl_eff_c = QLabel("Efecto Grupo:")
+        lbl_eff_c.setStyleSheet("color: #8b949e; font-size: 11px;")
+        row_cust_ctrl.addWidget(lbl_eff_c)
 
         self.combo_effect_custom = QComboBox()
-        self.combo_effect_custom.setMinimumWidth(210)
+        self.combo_effect_custom.setMinimumWidth(180)
         self.combo_effect_custom.setStyleSheet("""
             QComboBox {
-                background-color: #161b22;
-                color: #c9d1d9;
-                border: 1px solid #30363d;
-                border-radius: 6px;
-                padding: 6px 10px;
-                font-size: 12px;
-            }
-            QComboBox QAbstractItemView {
-                background-color: #161b22;
-                color: #c9d1d9;
-                selection-background-color: #30363d;
+                background-color: #161b22; color: #c9d1d9; border: 1px solid #30363d;
+                border-radius: 6px; padding: 4px 8px; font-size: 11px;
             }
         """)
         for name, mode in AVAILABLE_EFFECTS:
             self.combo_effect_custom.addItem(name, mode)
         self.combo_effect_custom.currentIndexChanged.connect(self._on_custom_effect_changed)
-        row_grp_eff_col.addWidget(self.combo_effect_custom)
+        row_cust_ctrl.addWidget(self.combo_effect_custom)
 
-        lbl_g_col = QLabel("Color del Grupo:")
-        lbl_g_col.setStyleSheet("color: #8b949e; font-weight: bold; font-size: 11px;")
-        row_grp_eff_col.addWidget(lbl_g_col)
+        lbl_col_c = QLabel("Color Grupo:")
+        lbl_col_c.setStyleSheet("color: #8b949e; font-size: 11px;")
+        row_cust_ctrl.addWidget(lbl_col_c)
 
         self.swatch_custom = QLabel()
-        self.swatch_custom.setFixedSize(32, 28)
-        self.swatch_custom.setStyleSheet(
-            "background-color: #00FF00; border-radius: 6px; border: 1px solid #ffffff;"
-        )
-        row_grp_eff_col.addWidget(self.swatch_custom)
+        self.swatch_custom.setFixedSize(26, 22)
+        self.swatch_custom.setStyleSheet("background-color: #3fb950; border-radius: 4px; border: 1px solid #ffffff;")
+        row_cust_ctrl.addWidget(self.swatch_custom)
 
-        self.btn_color_custom = QPushButton("🎨 Elegir Color")
+        self.btn_color_custom = QPushButton("Elegir")
         self.btn_color_custom.setStyleSheet("""
             QPushButton {
-                background-color: #21262d;
-                color: #c9d1d9;
-                border: 1px solid #30363d;
-                border-radius: 6px;
-                padding: 6px 12px;
-                font-weight: 500;
-                font-size: 11px;
+                background-color: #21262d; color: #c9d1d9; border: 1px solid #30363d;
+                border-radius: 4px; padding: 4px 8px; font-size: 11px;
             }
             QPushButton:hover { background-color: #30363d; color: #ffffff; }
         """)
         self.btn_color_custom.clicked.connect(self._on_pick_custom_color)
-        row_grp_eff_col.addWidget(self.btn_color_custom)
+        row_cust_ctrl.addWidget(self.btn_color_custom)
+        row_cust_ctrl.addStretch()
+        layout_groups_content.addLayout(row_cust_ctrl)
 
-        row_grp_eff_col.addStretch()
-        layout_custom.addLayout(row_grp_eff_col)
-
-        # Key Registration Section
-        box_input_frame = QFrame()
-        box_input_frame.setStyleSheet(
-            "background-color: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 8px;"
-        )
-        box_input_layout = QVBoxLayout(box_input_frame)
-        box_input_layout.setSpacing(6)
-
-        lbl_reg_hdr = QLabel("⌨️ REGISTRAR TECLAS PARA ESTE GRUPO (ESCRIBIR / TECLEAR)")
-        lbl_reg_hdr.setStyleSheet("font-weight: bold; color: #e3b341; font-size: 11px;")
-        box_input_layout.addWidget(lbl_reg_hdr)
-
-        row_key_in = QHBoxLayout()
-        row_key_in.setSpacing(8)
-
+        # Keystroke input
+        row_input = QHBoxLayout()
+        row_input.setSpacing(6)
         self.key_input = KeyRecorderInput()
         self.key_input.key_recorded.connect(self._on_single_key_recorded)
         self.key_input.keys_batch_recorded.connect(self._on_batch_keys_recorded)
         self.key_input.backspace_pressed.connect(self._on_backspace_last_key)
-        row_key_in.addWidget(self.key_input, stretch=1)
+        row_input.addWidget(self.key_input, stretch=1)
 
-        self.btn_submit_input = QPushButton("Registrar")
-        self.btn_submit_input.setStyleSheet("""
+        btn_submit = QPushButton("Añadir")
+        btn_submit.setStyleSheet("""
             QPushButton {
-                background-color: #1f6feb;
-                color: #ffffff;
-                border: none;
-                border-radius: 6px;
-                padding: 7px 14px;
-                font-weight: bold;
-                font-size: 11px;
-            }
-            QPushButton:hover { background-color: #388bfd; }
-        """)
-        self.btn_submit_input.clicked.connect(self._on_submit_input_text)
-        row_key_in.addWidget(self.btn_submit_input)
-
-        box_input_layout.addLayout(row_key_in)
-
-        lbl_instruct = QLabel(
-            "💡 Escribe directamente las letras (ej: asdw) o presiónalas. "
-            "Cada tecla pertenecerá exclusivamente a un único grupo (sin duplicados)."
-        )
-        lbl_instruct.setStyleSheet("color: #8b949e; font-size: 10px;")
-        box_input_layout.addWidget(lbl_instruct)
-
-        # Registered Keys Tags Viewer
-        row_tags_header = QHBoxLayout()
-        lbl_tags_title = QLabel("Teclas registradas en este grupo:")
-        lbl_tags_title.setStyleSheet("color: #c9d1d9; font-size: 11px; font-weight: bold;")
-        row_tags_header.addWidget(lbl_tags_title)
-        row_tags_header.addStretch()
-
-        btn_pop = QPushButton("⌫ Borrar Última")
-        btn_pop.setStyleSheet("""
-            QPushButton {
-                background-color: #21262d; color: #c9d1d9; border: 1px solid #30363d;
-                border-radius: 4px; padding: 3px 8px; font-size: 10px;
+                background-color: #21262d; color: #58a6ff; border: 1px solid #30363d;
+                border-radius: 6px; padding: 7px 12px; font-weight: bold; font-size: 11px;
             }
             QPushButton:hover { background-color: #30363d; color: #ffffff; }
         """)
-        btn_pop.clicked.connect(self._on_backspace_last_key)
-        row_tags_header.addWidget(btn_pop)
+        btn_submit.clicked.connect(self._on_submit_input_text)
+        row_input.addWidget(btn_submit)
+        layout_groups_content.addLayout(row_input)
 
-        btn_clr = QPushButton("🧹 Vaciar Teclas")
-        btn_clr.setStyleSheet("""
-            QPushButton {
-                background-color: #21262d; color: #f85149; border: 1px solid #30363d;
-                border-radius: 4px; padding: 3px 8px; font-size: 10px;
-            }
-            QPushButton:hover { background-color: #da3633; color: #ffffff; }
-        """)
-        btn_clr.clicked.connect(self._on_clear_current_group_keys)
-        row_tags_header.addWidget(btn_clr)
-
-        box_input_layout.addLayout(row_tags_header)
-
-        # Scroll area for key badges
+        # Key tags container
         self.scroll_tags = QScrollArea()
-        self.scroll_tags.setFixedHeight(54)
+        self.scroll_tags.setFixedHeight(48)
         self.scroll_tags.setWidgetResizable(True)
-        self.scroll_tags.setStyleSheet(
-            "background-color: #0d1117; border: 1px solid #30363d; border-radius: 6px;"
-        )
+        self.scroll_tags.setStyleSheet("background-color: #0b0e14; border: 1px solid #30363d; border-radius: 6px;")
 
         self.tags_container = QWidget()
         self.layout_tags = QHBoxLayout(self.tags_container)
@@ -537,16 +651,34 @@ class GroupsEffectsPanelWidget(QWidget):
         self.layout_tags.setSpacing(4)
         self.layout_tags.addStretch()
         self.scroll_tags.setWidget(self.tags_container)
-        box_input_layout.addWidget(self.scroll_tags)
+        layout_groups_content.addWidget(self.scroll_tags)
 
-        layout_custom.addWidget(box_input_frame)
-        main_layout.addWidget(frame_custom)
+        layout_custom.addWidget(self.groups_content_widget)
+        # Initially collapse groups to focus on effects
+        self.groups_content_widget.setVisible(False)
+        main_layout.addWidget(self.frame_custom)
 
         main_layout.addStretch()
+        scroll.setWidget(container)
+        root_layout.addWidget(scroll)
+
+    def _on_toggle_groups_visibility(self):
+        is_visible = self.groups_content_widget.isVisible()
+        self.groups_content_widget.setVisible(not is_visible)
+        self.btn_toggle_groups.setText("▲ Ocultar Grupos" if not is_visible else "▼ Mostrar Grupos")
 
     def set_device(self, keyboard: KeyboardDevice):
         """Bind keyboard device to panel."""
         self.keyboard_dev = keyboard
+
+        # Check if active keyboard is Redragon K585 DITI
+        is_k585 = (
+            "evision" in keyboard.device_id.lower()
+            or "k585" in keyboard.name.lower()
+            or keyboard.vendor_id == 0x320F
+        )
+        self.frame_oem.setVisible(is_k585)
+
         self.update_ui_from_device()
 
     def update_ui_from_device(self):
@@ -556,26 +688,47 @@ class GroupsEffectsPanelWidget(QWidget):
 
         base = self.keyboard_dev.get_base_group()
 
-        # Update Base Group controls
-        self.swatch_base.setStyleSheet(
-            f"background-color: {base.color.to_hex()}; border-radius: 6px; border: 1px solid #ffffff;"
-        )
-        self.combo_effect_base.blockSignals(True)
-        for i in range(self.combo_effect_base.count()):
-            if self.combo_effect_base.itemData(i) == base.effect:
-                self.combo_effect_base.setCurrentIndex(i)
+        # Update Effect combo
+        self.combo_effect.blockSignals(True)
+        for i in range(self.combo_effect.count()):
+            if self.combo_effect.itemData(i) == base.effect:
+                self.combo_effect.setCurrentIndex(i)
                 break
-        self.combo_effect_base.blockSignals(False)
+        self.combo_effect.blockSignals(False)
 
-        self.slider_bright_base.blockSignals(True)
-        self.slider_bright_base.setValue(base.brightness)
-        self.slider_bright_base.blockSignals(False)
+        # Update Color Mode combo
+        self.combo_color_mode.blockSignals(True)
+        for i in range(self.combo_color_mode.count()):
+            if self.combo_color_mode.itemData(i) == self.keyboard_dev.color_mode:
+                self.combo_color_mode.setCurrentIndex(i)
+                break
+        self.combo_color_mode.blockSignals(False)
 
-        self.slider_speed_base.blockSignals(True)
-        self.slider_speed_base.setValue(base.speed)
-        self.slider_speed_base.blockSignals(False)
+        # Update Color Swatches
+        self.swatch_primary.setStyleSheet(
+            f"background-color: {base.color.to_hex()}; border-radius: 5px; border: 1px solid #ffffff;"
+        )
+        self.swatch_secondary.setStyleSheet(
+            f"background-color: {self.keyboard_dev.secondary_color.to_hex()}; border-radius: 5px; border: 1px solid #ffffff;"
+        )
 
-        # Update Custom Groups selector
+        is_palette = (self.keyboard_dev.color_mode == ColorMode.DUAL_PALETTE)
+        self.lbl_sec_color.setVisible(is_palette)
+        self.swatch_secondary.setVisible(is_palette)
+        self.btn_pick_secondary.setVisible(is_palette)
+
+        # Sliders
+        self.slider_bright.blockSignals(True)
+        self.slider_bright.setValue(base.brightness)
+        self.slider_bright.blockSignals(False)
+        self._update_bright_label(base.brightness)
+
+        self.slider_speed.blockSignals(True)
+        self.slider_speed.setValue(base.speed)
+        self.slider_speed.blockSignals(False)
+        self._update_speed_label(base.speed)
+
+        # Custom Groups selector
         self.combo_custom_groups.blockSignals(True)
         self.combo_custom_groups.clear()
 
@@ -585,7 +738,6 @@ class GroupsEffectsPanelWidget(QWidget):
 
         self.combo_custom_groups.blockSignals(False)
 
-        # Select active custom group
         if custom_groups:
             target_idx = 0
             if self.active_custom_group_id:
@@ -600,8 +752,116 @@ class GroupsEffectsPanelWidget(QWidget):
 
         self._refresh_active_custom_group_controls()
 
+    def _update_bright_label(self, val: int):
+        desc = "Apagado" if val == 0 else ("Tenue" if val < 30 else ("Medio" if val < 70 else "Máximo"))
+        self.lbl_bright_val.setText(f"{val}% ({desc})")
+
+    def _update_speed_label(self, val: int):
+        desc = "Lento" if val < 30 else ("Normal" if val < 70 else "Ultra Rápido")
+        self.lbl_speed_val.setText(f"{val}% ({desc})")
+
+    # --- Effects & Color Handlers ---
+    def _on_effect_changed(self, index: int):
+        if not self.keyboard_dev:
+            return
+        mode = self.combo_effect.itemData(index)
+        base = self.keyboard_dev.get_base_group()
+        base.effect = mode
+        self.keyboard_dev.lighting_mode = mode
+        self.settings_changed.emit()
+
+    def _on_color_mode_changed(self, index: int):
+        if not self.keyboard_dev:
+            return
+        mode = self.combo_color_mode.itemData(index)
+        self.keyboard_dev.color_mode = mode
+        is_palette = (mode == ColorMode.DUAL_PALETTE)
+        self.lbl_sec_color.setVisible(is_palette)
+        self.swatch_secondary.setVisible(is_palette)
+        self.btn_pick_secondary.setVisible(is_palette)
+        self.settings_changed.emit()
+
+    def _on_pick_primary_color(self):
+        if not self.keyboard_dev:
+            return
+        base = self.keyboard_dev.get_base_group()
+        cur_q = QColor(base.color.r, base.color.g, base.color.b)
+        new_q = QColorDialog.getColor(cur_q, self, "Color Primario de Iluminación")
+        if new_q.isValid():
+            new_c = RGBColor(new_q.red(), new_q.green(), new_q.blue())
+            base.color = new_c
+            self.keyboard_dev.primary_color = new_c
+            self.swatch_primary.setStyleSheet(
+                f"background-color: {new_c.to_hex()}; border-radius: 5px; border: 1px solid #ffffff;"
+            )
+            self.settings_changed.emit()
+
+    def _on_pick_secondary_color(self):
+        if not self.keyboard_dev:
+            return
+        cur_q = QColor(self.keyboard_dev.secondary_color.r, self.keyboard_dev.secondary_color.g, self.keyboard_dev.secondary_color.b)
+        new_q = QColorDialog.getColor(cur_q, self, "Color Secundario (Paleta Armónica)")
+        if new_q.isValid():
+            new_c = RGBColor(new_q.red(), new_q.green(), new_q.blue())
+            self.keyboard_dev.secondary_color = new_c
+            self.swatch_secondary.setStyleSheet(
+                f"background-color: {new_c.to_hex()}; border-radius: 5px; border: 1px solid #ffffff;"
+            )
+            self.settings_changed.emit()
+
+    def _on_apply_preset(self, preset: ColorPreset):
+        if not self.keyboard_dev:
+            return
+        base = self.keyboard_dev.get_base_group()
+        base.color = preset.primary
+        self.keyboard_dev.primary_color = preset.primary
+        self.keyboard_dev.secondary_color = preset.secondary
+
+        # If Matrix preset clicked, automatically switch effect to Matrix Rain
+        if preset.id == "matrix":
+            base.effect = LightingMode.DIGITAL_RAIN
+            self.keyboard_dev.lighting_mode = LightingMode.DIGITAL_RAIN
+            for i in range(self.combo_effect.count()):
+                if self.combo_effect.itemData(i) == LightingMode.DIGITAL_RAIN:
+                    self.combo_effect.setCurrentIndex(i)
+                    break
+
+        self.update_ui_from_device()
+        self.settings_changed.emit()
+
+        # Apply immediately to hardware for quick feedback
+        self.keyboard_dev.apply_lighting()
+
+    def _on_apply_oem_preset(self, preset_key: str):
+        if not self.keyboard_dev:
+            return
+        if hasattr(self.keyboard_dev, "apply_oem_preset"):
+            self.keyboard_dev.apply_oem_preset(preset_key)
+            self.update_ui_from_device()
+            self.settings_changed.emit()
+            QMessageBox.information(
+                self, "Preset OEM Aplicado",
+                f"✅ Preset OEM '{preset_key.upper()}' aplicado correctamente al Redragon K585."
+            )
+
+    def _on_speed_changed(self, val: int):
+        if self.keyboard_dev:
+            base = self.keyboard_dev.get_base_group()
+            base.speed = val
+            self.keyboard_dev.speed = val
+            self._update_speed_label(val)
+            self.settings_changed.emit()
+
+    def _on_bright_changed(self, val: int):
+        if self.keyboard_dev:
+            base = self.keyboard_dev.get_base_group()
+            base.brightness = val
+            self.keyboard_dev.brightness = val
+            self._update_bright_label(val)
+            self.settings_changed.emit()
+
+    # --- Custom Groups Logic ---
     def _refresh_active_custom_group_controls(self):
-        """Refresh effect, color swatch, and key badges for the active custom group."""
         has_group = bool(self.keyboard_dev and self.active_custom_group_id in self.keyboard_dev.groups)
 
         self.btn_rename_grp.setEnabled(has_group)
@@ -611,28 +871,22 @@ class GroupsEffectsPanelWidget(QWidget):
         self.btn_color_custom.setEnabled(has_group)
         self.key_input.setEnabled(has_group)
 
-        # Clear key badges
         while self.layout_tags.count():
             item = self.layout_tags.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
 
         if not has_group:
-            self.swatch_custom.setStyleSheet(
-                "background-color: #30363d; border-radius: 6px; border: 1px solid #484f58;"
-            )
-            lbl_none = QLabel("No hay grupos de teclas creados. Haz clic en '➕ Crear Nuevo Grupo'.")
+            self.swatch_custom.setStyleSheet("background-color: #30363d; border-radius: 4px; border: 1px solid #484f58;")
+            lbl_none = QLabel("No hay grupos activos. Pulsa '➕ Nuevo Grupo'.")
             lbl_none.setStyleSheet("color: #8b949e; font-size: 11px; font-style: italic;")
             self.layout_tags.addWidget(lbl_none)
             self.layout_tags.addStretch()
             return
 
         grp = self.keyboard_dev.groups[self.active_custom_group_id]
+        self.swatch_custom.setStyleSheet(f"background-color: {grp.color.to_hex()}; border-radius: 4px; border: 1px solid #ffffff;")
 
-        # Update swatch and effect combo
-        self.swatch_custom.setStyleSheet(
-            f"background-color: {grp.color.to_hex()}; border-radius: 6px; border: 1px solid #ffffff;"
-        )
         self.combo_effect_custom.blockSignals(True)
         for i in range(self.combo_effect_custom.count()):
             if self.combo_effect_custom.itemData(i) == grp.effect:
@@ -640,9 +894,8 @@ class GroupsEffectsPanelWidget(QWidget):
                 break
         self.combo_effect_custom.blockSignals(False)
 
-        # Populate key badges
         if not grp.keys:
-            lbl_empty = QLabel("Sin teclas registradas. Teclea arriba para añadir (ej: asdw).")
+            lbl_empty = QLabel("Sin teclas registradas. Teclea arriba para registrar.")
             lbl_empty.setStyleSheet("color: #8b949e; font-size: 11px; font-style: italic;")
             self.layout_tags.addWidget(lbl_empty)
             self.layout_tags.addStretch()
@@ -654,86 +907,32 @@ class GroupsEffectsPanelWidget(QWidget):
             btn_t = QPushButton(f"{label} ✕")
             btn_t.setStyleSheet(f"""
                 QPushButton {{
-                    background-color: #121820;
-                    color: #ffffff;
-                    border: 1px solid {hex_c};
-                    border-radius: 4px;
-                    padding: 2px 8px;
-                    font-size: 10px;
-                    font-weight: bold;
+                    background-color: #121820; color: #ffffff; border: 1px solid {hex_c};
+                    border-radius: 3px; padding: 2px 6px; font-size: 10px; font-weight: bold;
                 }}
-                QPushButton:hover {{
-                    background-color: #da3633;
-                    border-color: #f85149;
-                }}
+                QPushButton:hover {{ background-color: #da3633; border-color: #f85149; }}
             """)
             btn_t.clicked.connect(lambda _, kid=k: self._on_remove_key(kid))
             self.layout_tags.addWidget(btn_t)
 
         self.layout_tags.addStretch()
 
-    # --- Base Group Handlers ---
-    def _on_base_effect_changed(self, index: int):
-        if not self.keyboard_dev:
-            return
-        mode = self.combo_effect_base.itemData(index)
-        base = self.keyboard_dev.get_base_group()
-        base.effect = mode
-        self.keyboard_dev.lighting_mode = mode
-        self.settings_changed.emit()
-
-    def _on_pick_base_color(self):
-        if not self.keyboard_dev:
-            return
-        base = self.keyboard_dev.get_base_group()
-        cur_q = QColor(base.color.r, base.color.g, base.color.b)
-        new_q = QColorDialog.getColor(cur_q, self, "Color para Todo el Teclado (Grupo 1)")
-        if new_q.isValid():
-            new_c = RGBColor(new_q.red(), new_q.green(), new_q.blue())
-            base.color = new_c
-            self.keyboard_dev.primary_color = new_c
-            self.swatch_base.setStyleSheet(
-                f"background-color: {new_c.to_hex()}; border-radius: 6px; border: 1px solid #ffffff;"
-            )
-            self.settings_changed.emit()
-
-    def _on_base_bright_changed(self, val: int):
-        if self.keyboard_dev:
-            base = self.keyboard_dev.get_base_group()
-            base.brightness = val
-            self.keyboard_dev.brightness = val
-            self.settings_changed.emit()
-
-    def _on_base_speed_changed(self, val: int):
-        if self.keyboard_dev:
-            base = self.keyboard_dev.get_base_group()
-            base.speed = val
-            self.keyboard_dev.speed = val
-            self.settings_changed.emit()
-
-    # --- Custom Groups Handlers ---
     def _on_add_new_group(self):
         if not self.keyboard_dev:
             return
         custom_count = len([g for g in self.keyboard_dev.groups.values() if not g.is_base])
-        name, ok = QInputDialog.getText(
-            self, "Nuevo Grupo de Teclas",
-            "Nombre del grupo:", text=f"Grupo {custom_count + 2}"
-        )
+        name, ok = QInputDialog.getText(self, "Nuevo Grupo de Teclas", "Nombre del grupo:", text=f"Grupo {custom_count + 2}")
         if not ok or not name.strip():
             return
-
         palette = [
-            RGBColor(0, 255, 100),   # Green
-            RGBColor(255, 0, 100),   # Pink/Red
-            RGBColor(0, 200, 255),   # Cyan
-            RGBColor(255, 200, 0),   # Yellow
-            RGBColor(180, 0, 255),   # Purple
-            RGBColor(255, 120, 0),   # Orange
+            RGBColor(0, 255, 100), RGBColor(255, 0, 100), RGBColor(0, 200, 255),
+            RGBColor(255, 200, 0), RGBColor(180, 0, 255), RGBColor(255, 120, 0),
         ]
-        chosen_color = palette[custom_count % len(palette)]
-        group = self.keyboard_dev.create_group(name=name.strip(), color=chosen_color, effect=LightingMode.STATIC)
+        chosen = palette[custom_count % len(palette)]
+        group = self.keyboard_dev.create_group(name=name.strip(), color=chosen, effect=LightingMode.STATIC)
         self.active_custom_group_id = group.id
+        self.groups_content_widget.setVisible(True)
+        self.btn_toggle_groups.setText("▲ Ocultar Grupos")
         self.update_ui_from_device()
         self.key_input.setFocus()
         self.settings_changed.emit()
@@ -795,17 +994,13 @@ class GroupsEffectsPanelWidget(QWidget):
             self.update_ui_from_device()
             self.settings_changed.emit()
 
-    # --- Keystroke Registration Handlers ---
     def _on_single_key_recorded(self, key_id: str):
         if not self.keyboard_dev:
             return
-        # If no custom group exists, create one automatically
         if not self.active_custom_group_id or self.active_custom_group_id not in self.keyboard_dev.groups:
             grp = self.keyboard_dev.create_group("Grupo 2", RGBColor(0, 255, 100))
             self.active_custom_group_id = grp.id
             self.update_ui_from_device()
-
-        # Add key (enforces mutual exclusivity automatically)
         self.keyboard_dev.add_key_to_group(self.active_custom_group_id, key_id)
         self.update_ui_from_device()
         self.settings_changed.emit()
@@ -817,10 +1012,8 @@ class GroupsEffectsPanelWidget(QWidget):
             grp = self.keyboard_dev.create_group("Grupo 2", RGBColor(0, 255, 100))
             self.active_custom_group_id = grp.id
             self.update_ui_from_device()
-
         for k in key_ids:
             self.keyboard_dev.add_key_to_group(self.active_custom_group_id, k)
-
         self.update_ui_from_device()
         self.settings_changed.emit()
 
@@ -843,16 +1036,6 @@ class GroupsEffectsPanelWidget(QWidget):
         self.update_ui_from_device()
         self.settings_changed.emit()
 
-    def _on_clear_current_group_keys(self):
-        if not self.keyboard_dev or not self.active_custom_group_id:
-            return
-        grp = self.keyboard_dev.groups.get(self.active_custom_group_id)
-        if grp and grp.keys:
-            grp.keys.clear()
-            self.update_ui_from_device()
-            self.settings_changed.emit()
-
-    # --- Hardware Apply Actions ---
     def _on_apply_group(self, group_id: str):
         self.apply_requested.emit(group_id)
 

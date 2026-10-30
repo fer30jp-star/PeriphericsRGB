@@ -121,16 +121,16 @@ class PeripheralDetector:
             dev_id = f"royuan_{royuan_nodes[0]['vid']:04x}_{royuan_nodes[0]['pid']:04x}"
             kbd = RoyuanKeyboardDriver(
                 device_id=dev_id,
-                name=royuan_nodes[0]["name"] or "ROYUAN Gaming Keyboard",
+                name="ROYUAN RGB Keyboard",
                 vendor_id=royuan_nodes[0]["vid"],
                 product_id=royuan_nodes[0]["pid"],
                 hidraw_path=ctrl_node,
                 connection_type=ConnectionType.USB_WIRED
             )
-            kbd.custom_label = "Teclado de Jugar"
+            kbd.custom_label = "Teclado Completo (104 Teclas)"
             discovered[dev_id] = kbd
 
-        # Evision / Redragon Keyboards (VID 0x320F)
+        # Evision / Redragon Keyboards (VID 0x320F) - Redragon K585 DITI 42-Key Gaming Keypad
         evision_nodes = [c for c in hidraw_candidates if c["vid"] == 0x320F]
         if evision_nodes:
             # Prefer node with Usage Page 0xFF1C
@@ -145,13 +145,13 @@ class PeripheralDetector:
             dev_id = f"evision_{evision_nodes[0]['vid']:04x}_{evision_nodes[0]['pid']:04x}"
             kbd = EvisionKeyboardDriver(
                 device_id=dev_id,
-                name=evision_nodes[0]["name"] or "Evision RGB Keyboard",
+                name="Redragon K585 DITI RGB",
                 vendor_id=evision_nodes[0]["vid"],
                 product_id=evision_nodes[0]["pid"],
                 hidraw_path=ctrl_node,
                 connection_type=ConnectionType.USB_WIRED
             )
-            kbd.custom_label = "Teclado de Escribir"
+            kbd.custom_label = "Teclado Gaming Redragon (42 Teclas)"
             discovered[dev_id] = kbd
 
         # Logitech Mice (VID 0x046D)

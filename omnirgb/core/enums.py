@@ -29,20 +29,24 @@ class LightingMode(Enum):
     HURRICANE = "Hurricane"
     VISOR = "Visor"
     RAINBOW_CIRCLE = "Rainbow Circle"
+    DIGITAL_RAIN = "Digital Rain"
+    CLOUDS = "Clouds"
+    METEOR = "Meteor"
+    FLOWERS = "Flowers"
+    ACCUMULATE = "Accumulate"
+    SURMOUNT = "Surmount"
+    BOTH_WAYS = "Both Ways"
+    WINDING_PATHS = "Winding Paths"
+    TRIAL_LIGHT = "Trial of Light"
+    FAST_FURIOUS = "Fast & Furious"
     SECTORS = "Sector Lighting"
     CUSTOM_MATRIX = "Per-Key Custom"
     OFF = "Off"
 
-class KeyboardZone(Enum):
-    ALL = "all"
-    WASD = "wasd"
-    ARROWS = "arrows"
-    NUMPAD = "numpad"
-    FUNCTION_ROW = "fn_row"
-    ALPHANUMERIC = "alpha"
-    MODIFIERS = "modifiers"
-    SPACE_CLUSTER = "space_cluster"
-    SIDE_GLOW = "side_glow"
+class ColorMode(Enum):
+    SINGLE = "single"          # Single user-chosen color
+    SPECTRUM = "spectrum"      # Full RGB flowing spectrum / rainbow across keys
+    DUAL_PALETTE = "palette"   # Harmonious 2-color palette
 
 @dataclass
 class RGBColor:
@@ -65,6 +69,37 @@ class RGBColor:
 
     def to_tuple(self) -> Tuple[int, int, int]:
         return (self.r, self.g, self.b)
+
+@dataclass
+class ColorPreset:
+    id: str
+    name: str
+    primary: RGBColor
+    secondary: RGBColor
+    description: str = ""
+
+POPULAR_COLOR_PRESETS: List[ColorPreset] = [
+    ColorPreset("matrix", "Matrix Cyber", RGBColor(0, 255, 65), RGBColor(0, 59, 0), "Verde Matrix fósforo digital"),
+    ColorPreset("cyberpunk", "Cyberpunk Neon", RGBColor(0, 240, 255), RGBColor(255, 0, 85), "Cian Neón y Fucsia Eléctrico"),
+    ColorPreset("synthwave", "Synthwave Sunset", RGBColor(157, 0, 255), RGBColor(255, 107, 0), "Púrpura y Naranja Atardecer"),
+    ColorPreset("ocean", "Brisa Oceánica", RGBColor(0, 85, 255), RGBColor(0, 255, 200), "Azul Cobalto y Turquesa Menta"),
+    ColorPreset("tokyo", "Tokyo Night", RGBColor(123, 44, 191), RGBColor(76, 201, 240), "Violeta Profundo y Azul Neón"),
+    ColorPreset("fire_ice", "Fuego y Hielo", RGBColor(255, 30, 0), RGBColor(0, 229, 255), "Rojo Magma y Cian Glacial"),
+    ColorPreset("solar", "Ámbar Solar", RGBColor(255, 183, 3), RGBColor(214, 40, 40), "Ámbar Radiante y Carmesí"),
+    ColorPreset("sakura", "Sakura Dream", RGBColor(255, 117, 143), RGBColor(226, 175, 252), "Rosa Flor de Cerezo y Lavanda"),
+    ColorPreset("emerald", "Esmeralda Dorada", RGBColor(6, 214, 160), RGBColor(255, 209, 102), "Verde Jade y Oro Cálido"),
+]
+
+class KeyboardZone(Enum):
+    ALL = "all"
+    WASD = "wasd"
+    ARROWS = "arrows"
+    NUMPAD = "numpad"
+    FUNCTION_ROW = "fn_row"
+    ALPHANUMERIC = "alpha"
+    MODIFIERS = "modifiers"
+    SPACE_CLUSTER = "space_cluster"
+    SIDE_GLOW = "side_glow"
 
 @dataclass
 class KeyGroup:
@@ -143,8 +178,22 @@ class KeyboardCapabilities:
         LightingMode.BREATHING,
         LightingMode.COLOR_WAVE,
         LightingMode.SPECTRUM_CYCLE,
+        LightingMode.RAINBOW_CIRCLE,
+        LightingMode.DIGITAL_RAIN,
+        LightingMode.CLOUDS,
+        LightingMode.METEOR,
+        LightingMode.FLOWERS,
+        LightingMode.ACCUMULATE,
+        LightingMode.SURMOUNT,
+        LightingMode.BOTH_WAYS,
+        LightingMode.WINDING_PATHS,
+        LightingMode.TRIAL_LIGHT,
+        LightingMode.FAST_FURIOUS,
         LightingMode.REACTIVE_RIPPLE,
+        LightingMode.REACTIVE_LINE,
         LightingMode.STARLIGHT,
+        LightingMode.HURRICANE,
+        LightingMode.VISOR,
         LightingMode.SECTORS,
         LightingMode.CUSTOM_MATRIX,
         LightingMode.OFF

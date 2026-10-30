@@ -61,7 +61,7 @@ def cmd_battery(args):
         print("No se encontraron ratones inalámbricos con reporte de batería.")
 
 def cmd_set_color(args):
-    """Set primary color for a device."""
+    """Set primary color, effect, speed, or preset for a device."""
     devs = PeripheralDetector.scan()
     mgr = ProfileManager()
     mgr.load_active_profile_to_devices(devs)
@@ -88,12 +88,60 @@ def cmd_set_color(args):
         print(f"❌ Error: Dispositivo '{args.device}' no encontrado. Usa 'omnirgb scan' para listar.")
         return
 
-    color = RGBColor.from_hex(args.color)
-    target.primary_color = color
+    # Check for preset
+    if hasattr(args, "preset") and args.preset:
+        from omnirgb.core.enums import POPULAR_COLOR_PRESETS
+        pkey = args.preset.strip().lower()
+        found_p = next((p for p in POPULAR_COLOR_PRESETS if p.id == pkey), None)
+        if found_p:
+            target.primary_color = found_p.primary
+            target.secondary_color = found_p.secondary
+            if pkey == "matrix":
+                target.lighting_mode = LightingMode.DIGITAL_RAIN
+            print(f"🎨 Aplicando preset armónico '{found_p.name}'...")
+        elif hasattr(target, "apply_oem_preset"):
+            ok_oem = target.apply_oem_preset(pkey)
+            mgr.save_device_state(target)
+            if ok_oem:
+                print(f"✅ Preset OEM '{pkey.upper()}' aplicado con éxito a {target.display_name}")
+            else:
+                print(f"❌ No se pudo aplicar preset OEM '{pkey}'.")
+            return
+
+    if args.color:
+        color = RGBColor.from_hex(args.color)
+        target.primary_color = color
+
+    if hasattr(args, "effect") and args.effect:
+        eff_str = args.effect.strip().lower()
+        effect_map = {
+            "matrix": LightingMode.DIGITAL_RAIN,
+            "rain": LightingMode.DIGITAL_RAIN,
+            "wave": LightingMode.COLOR_WAVE,
+            "breathing": LightingMode.BREATHING,
+            "spectrum": LightingMode.SPECTRUM_CYCLE,
+            "rainbow": LightingMode.RAINBOW_CIRCLE,
+            "meteor": LightingMode.METEOR,
+            "clouds": LightingMode.CLOUDS,
+            "starlight": LightingMode.STARLIGHT,
+            "static": LightingMode.STATIC,
+            "off": LightingMode.OFF,
+        }
+        if eff_str in effect_map:
+            target.lighting_mode = effect_map[eff_str]
+        else:
+            for em in LightingMode:
+                if eff_str in [em.value.lower(), em.name.lower()]:
+                    target.lighting_mode = em
+                    break
+
+    if hasattr(args, "speed") and args.speed is not None:
+        target.speed = max(0, min(100, args.speed))
+
     ok = target.apply_lighting()
     mgr.save_device_state(target)
     if ok:
-        print(f"✅ Color {format_color(args.color)} aplicado a {target.display_name}")
+        print(f"✅ Efecto '{target.lighting_mode.value}' con color {format_color(target.primary_color.to_hex())} y velocidad {target.speed}% aplicado a {target.display_name}")
     else:
         print(f"⚠️  No se pudo escribir en el hardware de {target.display_name}. Requiere permisos udev (ejecuta: omnirgb install-udev).")
 
@@ -256,9 +304,12 @@ def main():
     p_bat.set_defaults(func=cmd_battery)
 
     # set-color
-    p_col = sub.add_parser("set-color", help="Establecer color primario")
+    p_col = sub.add_parser("set-color", help="Establecer color, efecto, velocidad o preset")
     p_col.add_argument("--device", "-d", required=True, help="ID o tipo de dispositivo (keyboard, mouse, royuan, evision)")
-    p_col.add_argument("--color", "-c", required=True, help="Código de color HEX (#00FFC8)")
+    p_col.add_argument("--color", "-c", help="Código de color HEX (#00FFC8)")
+    p_col.add_argument("--effect", "-e", help="Efecto (matrix, wave, breathing, starlight, meteor, static...)")
+    p_col.add_argument("--speed", "-s", type=int, help="Velocidad (0 a 100)")
+    p_col.add_argument("--preset", "-p", help="Preset armónico o de juego (matrix, cyberpunk, synthwave, tokyo, fps, mmo, moba, rts)")
     p_col.set_defaults(func=cmd_set_color)
 
     # set-dpi

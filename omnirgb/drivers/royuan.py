@@ -8,7 +8,7 @@ import os
 import struct
 from typing import Optional, Dict
 from omnirgb.core.device import KeyboardDevice
-from omnirgb.core.enums import ConnectionType, LightingMode, RGBColor, KeyboardZone
+from omnirgb.core.enums import ConnectionType, LightingMode, ColorMode, RGBColor, KeyboardZone
 
 CMD_SET_LEDPARAM = 0x07
 CMD_GET_LEDPARAM = 0x87
@@ -27,6 +27,16 @@ ROYUAN_MODES: Dict[LightingMode, int] = {
     LightingMode.HURRICANE: 8,
     LightingMode.VISOR: 9,
     LightingMode.RAINBOW_CIRCLE: 10,
+    LightingMode.DIGITAL_RAIN: 11,  # Digital Rain / Matrix
+    LightingMode.METEOR: 12,        # Meteor / Shooting star
+    LightingMode.CLOUDS: 3,
+    LightingMode.FLOWERS: 8,
+    LightingMode.ACCUMULATE: 2,
+    LightingMode.SURMOUNT: 9,
+    LightingMode.BOTH_WAYS: 10,
+    LightingMode.WINDING_PATHS: 3,
+    LightingMode.TRIAL_LIGHT: 6,
+    LightingMode.FAST_FURIOUS: 5,
     LightingMode.CUSTOM_MATRIX: 13, # User picture / per-key custom matrix
     LightingMode.SECTORS: 13,
     LightingMode.OFF: 0,
@@ -54,7 +64,7 @@ class RoyuanKeyboardDriver(KeyboardDevice):
             connection_type=connection_type,
             serial=serial
         )
-        self.custom_label = "Teclado Gaming"
+        self.custom_label = "Teclado Completo (104 Teclas)"
 
     def _calc_checksum_bit8(self, buf: bytearray) -> int:
         """Calculate ROYUAN Bit8 checksum: 0xFF - (sum(buf[0..8]) & 0xFF)."""
@@ -180,11 +190,14 @@ class RoyuanKeyboardDriver(KeyboardDevice):
         mode_id = ROYUAN_MODES.get(mode, 1)
         speed_idx = max(0, min(4, int(speed / 25)))
         bright_idx = max(0, min(4, int(bright / 25)))
-        is_rainbow = (mode in [
-            LightingMode.COLOR_WAVE,
-            LightingMode.SPECTRUM_CYCLE,
-            LightingMode.RAINBOW_CIRCLE
-        ])
+        is_rainbow = (
+            self.color_mode == ColorMode.SPECTRUM
+            or mode in [
+                LightingMode.COLOR_WAVE,
+                LightingMode.SPECTRUM_CYCLE,
+                LightingMode.RAINBOW_CIRCLE
+            ]
+        )
 
         packet = self.build_ledparam_packet(
             mode_id=mode_id,

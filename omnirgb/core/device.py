@@ -7,7 +7,7 @@ import os
 from abc import ABC, abstractmethod
 from typing import Dict, List, Optional, Any, Tuple
 from omnirgb.core.enums import (
-    DeviceType, ConnectionType, LightingMode,
+    DeviceType, ConnectionType, LightingMode, ColorMode,
     KeyboardZone, RGBColor, KeyGroup, DpiStage,
     MouseCapabilities, KeyboardCapabilities
 )
@@ -40,6 +40,8 @@ class BaseDevice(ABC):
         self.is_connected: bool = True
         self.lighting_mode: LightingMode = LightingMode.STATIC
         self.primary_color: RGBColor = RGBColor(0, 255, 200)
+        self.secondary_color: RGBColor = RGBColor(255, 0, 85)
+        self.color_mode: ColorMode = ColorMode.SINGLE
         self.brightness: int = 100  # Percentage 0-100
         self.speed: int = 50        # Percentage 0-100
         self.direction: int = 0     # 0: left-to-right, 1: right-to-left
@@ -72,6 +74,8 @@ class BaseDevice(ABC):
             "hidraw_path": self.hidraw_path,
             "lighting_mode": self.lighting_mode.value,
             "primary_color": self.primary_color.to_hex(),
+            "secondary_color": self.secondary_color.to_hex(),
+            "color_mode": self.color_mode.value,
             "brightness": self.brightness,
             "speed": self.speed,
         }

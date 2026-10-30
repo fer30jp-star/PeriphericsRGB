@@ -1,54 +1,96 @@
 """
-OmniRGB - EVision / Sonix RGB Keyboard Driver
-Implements 64-byte Output Reports for EVision / Sonix MCU keyboards (VID 0x320F).
-Supports Redragon, E-Element, MageGee, Tecware, and Sonix SN32 based boards.
+OmniRGB - Redragon K585 DITI / EVision RGB Keyboard Driver
+Reverse-engineered from OEM software (New_version-Redragon_K585RGB_Keyboard.exe).
+Controls 42-key mechanical gaming keypad and Sonix SN32/EVision MCU devices (VID 0x320F).
 """
 
 import os
-import struct
+import select
 from typing import Optional, Dict, List
 from omnirgb.core.device import KeyboardDevice
-from omnirgb.core.enums import ConnectionType, LightingMode, RGBColor, KeyboardZone
+from omnirgb.core.enums import (
+    ConnectionType, LightingMode, ColorMode, RGBColor, KeyboardZone
+)
 
 REPORT_ID = 0x04
 
-CMD_BEGIN = 0x01
-CMD_END = 0x02
-CMD_SET_PARAMETER = 0x06
-CMD_READ_CUSTOM_DATA = 0x10
-CMD_WRITE_CUSTOM_DATA = 0x11
+CMD_UNLOCK = 0x01
+CMD_COMMIT = 0x02
+CMD_READ_MEM = 0x05
+CMD_WRITE_MEM = 0x06
 
-PARAM_MODE = 0x00
-PARAM_BRIGHTNESS = 0x01
-PARAM_SPEED = 0x02
-PARAM_DIRECTION = 0x03
-PARAM_RANDOM_FLAG = 0x04
-PARAM_COLOR = 0x05
-
-# EVision mode numbers
+# Authentic OEM K585 Lighting Modes (from Main.ini / firmware)
 EVISION_MODES: Dict[LightingMode, int] = {
-    LightingMode.STATIC: 0x06,
-    LightingMode.BREATHING: 0x01,
-    LightingMode.COLOR_WAVE: 0x02,
-    LightingMode.REACTIVE_RIPPLE: 0x08,
-    LightingMode.REACTIVE_LINE: 0x09,
-    LightingMode.STARLIGHT: 0x0A,
-    LightingMode.SPECTRUM_CYCLE: 0x0B,
-    LightingMode.HURRICANE: 0x0D,
-    LightingMode.VISOR: 0x10,
-    LightingMode.RAINBOW_CIRCLE: 0x12,
-    LightingMode.CUSTOM_MATRIX: 0x14,
-    LightingMode.SECTORS: 0x14,
-    LightingMode.OFF: 0x06,
+    LightingMode.COLOR_WAVE: 1,       # Go with the stream (随波逐流)
+    LightingMode.CLOUDS: 2,           # Clouds fly (彩云纷飞)
+    LightingMode.WINDING_PATHS: 3,    # Winding paths (峰回路转)
+    LightingMode.TRIAL_LIGHT: 4,      # Trial of light (光之审判)
+    LightingMode.BREATHING: 5,        # Breathing (呼吸)
+    LightingMode.STATIC: 6,           # Normally on / Static (常亮)
+    LightingMode.REACTIVE_RIPPLE: 8,  # Ripple graff (泛起涟漪)
+    LightingMode.REACTIVE_LINE: 9,    # Fast run without trace (奔逸绝尘)
+    LightingMode.STARLIGHT: 10,       # Starlight (繁星点点)
+    LightingMode.FLOWERS: 11,         # Flowers blooming (百花争艳)
+    LightingMode.METEOR: 12,          # Swift action / Meteor (流星赶月)
+    LightingMode.HURRICANE: 13,       # Hurricane (大鹏展翅)
+    LightingMode.ACCUMULATE: 14,      # Accumulate (厚积薄发)
+    LightingMode.DIGITAL_RAIN: 15,    # Digital Times / Matrix Rain (落雨纷纷)
+    LightingMode.BOTH_WAYS: 16,       # Both ways (左右逢缘)
+    LightingMode.SURMOUNT: 17,        # Surmount (众志成城)
+    LightingMode.FAST_FURIOUS: 18,    # Fast and the Furious (速度激情)
+    LightingMode.SPECTRUM_CYCLE: 1,   # Rainbow stream
+    LightingMode.RAINBOW_CIRCLE: 1,   # Rainbow stream
+    LightingMode.CUSTOM_MATRIX: 20,   # Coastal / Custom Per-Key (指点江山)
+    LightingMode.SECTORS: 20,
+    LightingMode.OFF: 6,              # Static with brightness 0
+}
+
+# OEM Game Presets for Redragon K585 (from UserDengColor_0.userd)
+OEM_K585_PRESETS: Dict[str, Dict] = {
+    "fps": {
+        "name": "FPS (First Person Shooter)",
+        "mode": LightingMode.STATIC,
+        "primary_color": RGBColor(255, 0, 0),       # Red for WASD & action
+        "secondary_color": RGBColor(255, 255, 0),   # Yellow for numbers 1-5
+        "description": "Destaca WASD, Espacio, Shift, Ctrl y números 1-5"
+    },
+    "mmo": {
+        "name": "MMO / RPG",
+        "mode": LightingMode.STATIC,
+        "primary_color": RGBColor(0, 255, 0),       # Green for abilities
+        "secondary_color": RGBColor(255, 0, 0),     # Red for action bar
+        "description": "Destaca F1-F4, 1-6 y teclas de macro y habilidades"
+    },
+    "moba": {
+        "name": "MOBA (League of Legends / Dota 2)",
+        "mode": LightingMode.STATIC,
+        "primary_color": RGBColor(255, 255, 0),     # Yellow QWER
+        "secondary_color": RGBColor(255, 0, 0),     # Red DF Spells
+        "description": "Destaca habilidades Q-W-E-R y hechizos D-F"
+    },
+    "rts": {
+        "name": "RTS (Estrategia en Tiempo Real)",
+        "mode": LightingMode.STATIC,
+        "primary_color": RGBColor(0, 150, 255),     # Blue hotkeys
+        "secondary_color": RGBColor(255, 0, 255),   # Magenta groups
+        "description": "Grupos de control numérico y teclas de comando"
+    },
+    "matrix": {
+        "name": "Matrix Rain (Lluvia Digital Verde)",
+        "mode": LightingMode.DIGITAL_RAIN,
+        "primary_color": RGBColor(0, 255, 65),      # Neon Matrix Green
+        "secondary_color": RGBColor(0, 59, 0),
+        "description": "Efecto lluvia Matrix cayendo de arriba hacia abajo"
+    }
 }
 
 class EvisionKeyboardDriver(KeyboardDevice):
-    """Driver for EVision / Redragon mechanical keyboards."""
+    """Driver for Redragon K585 DITI RGB and EVision / Sonix mechanical keyboards."""
 
     def __init__(
         self,
         device_id: str,
-        name: str = "Evision RGB Keyboard",
+        name: str = "Redragon K585 DITI RGB",
         vendor_id: int = 0x320F,
         product_id: int = 0x5000,
         hidraw_path: Optional[str] = None,
@@ -64,13 +106,29 @@ class EvisionKeyboardDriver(KeyboardDevice):
             connection_type=connection_type,
             serial=serial
         )
-        self.custom_label = "Teclado de Escribir"
+        self.custom_label = "Teclado Gaming Redragon (42 Teclas)"
 
-    def _compute_checksum(self, buf: bytearray):
+    def _compute_checksum(self, buf: bytearray) -> None:
         """16-bit little endian checksum over bytes [3..64] stored at [1..2]."""
         checksum = sum(buf[3:64]) & 0xFFFF
         buf[1] = checksum & 0xFF
         buf[2] = (checksum >> 8) & 0xFF
+
+    def build_unlock_packet(self) -> bytearray:
+        """Constructs CMD_UNLOCK (0x01) packet."""
+        buf = bytearray(64)
+        buf[0] = REPORT_ID
+        buf[3] = CMD_UNLOCK
+        self._compute_checksum(buf)
+        return buf
+
+    def build_commit_packet(self) -> bytearray:
+        """Constructs CMD_COMMIT (0x02) packet."""
+        buf = bytearray(64)
+        buf[0] = REPORT_ID
+        buf[3] = CMD_COMMIT
+        self._compute_checksum(buf)
+        return buf
 
     def build_mode_packet(
         self,
@@ -82,87 +140,70 @@ class EvisionKeyboardDriver(KeyboardDevice):
         color: RGBColor
     ) -> bytearray:
         """
-        Builds parameter packet to set keyboard mode.
+        Builds parameter packet to write mode settings into device memory at address 0.
+        Protocol layout discovered via reverse engineering:
         buf[0] = 0x04 (Report ID)
-        buf[3] = 0x06 (CMD_SET_PARAMETER)
-        buf[4] = 8    (param data length)
-        buf[5] = 0    (param start index)
-        buf[6..13] = [mode, brightness, speed, direction, random, r, g, b]
+        buf[3] = 0x06 (CMD_WRITE_MEM)
+        buf[4] = 16   (Length in bytes)
+        buf[5] = 0x00 (Addr Low)
+        buf[6] = 0x00 (Addr High)
+        buf[7] = 0x00 (Reserved)
+        buf[8]  = Mode ID (1..20)
+        buf[9]  = Brightness (0..4)
+        buf[10] = Speed (0..4)
+        buf[11] = Direction (0..1)
+        buf[12] = 0x00
+        buf[13] = Color Red
+        buf[14] = Color Green
+        buf[15] = Color Blue
+        buf[16] = Color mode flag (0x08 for rainbow/spectrum, 0x00 for fixed)
         """
         buf = bytearray(64)
         buf[0] = REPORT_ID
-        buf[3] = CMD_SET_PARAMETER
-        buf[4] = 8
-        buf[5] = 0
+        buf[3] = CMD_WRITE_MEM
+        buf[4] = 16
+        buf[5] = 0x00
+        buf[6] = 0x00
+        buf[7] = 0x00
 
-        buf[6] = mode & 0xFF
-        buf[7] = brightness & 0xFF
-        buf[8] = speed & 0xFF
-        buf[9] = direction & 0xFF
-        buf[10] = random_flag & 0xFF
-        buf[11] = color.r & 0xFF
-        buf[12] = color.g & 0xFF
-        buf[13] = color.b & 0xFF
+        buf[8] = mode & 0xFF
+        buf[9] = brightness & 0xFF
+        buf[10] = speed & 0xFF
+        buf[11] = direction & 0xFF
+        buf[12] = 0x00
+
+        buf[13] = color.r & 0xFF
+        buf[14] = color.g & 0xFF
+        buf[15] = color.b & 0xFF
+        buf[16] = 0x08 if random_flag else 0x00
 
         self._compute_checksum(buf)
         return buf
 
-    def build_custom_color_packets(self, color_matrix: List[RGBColor]) -> List[bytearray]:
-        """
-        Split custom LED color matrix (e.g. 104 keys) into 54-byte chunks.
-        Preceded by CMD_BEGIN and followed by CMD_END.
-        """
-        packets = []
-
-        # 1. CMD_BEGIN packet
-        begin_pkt = bytearray(64)
-        begin_pkt[0] = REPORT_ID
-        begin_pkt[1] = CMD_BEGIN
-        begin_pkt[2] = 0x00
-        begin_pkt[3] = CMD_BEGIN
-        packets.append(begin_pkt)
-
-        # 2. Build flat RGB data
-        raw_data = bytearray()
-        for c in color_matrix:
-            raw_data.extend([c.r, c.g, c.b])
-
-        # 3. Chunk into 54-byte packets (0x36)
-        max_chunk = 54
-        offset = 0
-        while offset < len(raw_data):
-            chunk = raw_data[offset:offset + max_chunk]
-            pkt = bytearray(64)
-            pkt[0] = REPORT_ID
-            pkt[3] = CMD_WRITE_CUSTOM_DATA
-            pkt[4] = len(chunk)
-            pkt[5] = offset & 0xFF
-            pkt[6] = (offset >> 8) & 0xFF
-            pkt[8:8 + len(chunk)] = chunk
-            self._compute_checksum(pkt)
-            packets.append(pkt)
-            offset += len(chunk)
-
-        # 4. CMD_END packet
-        end_pkt = bytearray(64)
-        end_pkt[0] = REPORT_ID
-        end_pkt[1] = CMD_END
-        end_pkt[2] = 0x00
-        end_pkt[3] = CMD_END
-        packets.append(end_pkt)
-
-        return packets
-
     def send_reports(self, packets: List[bytearray]) -> bool:
-        """Write reports to the EVision hidraw node."""
-        if not self.hidraw_path:
+        """
+        Write reports to the EVision hidraw node using transceive protocol.
+        Sends Unlock -> Writes -> Commit with response reading.
+        """
+        if not self.hidraw_path or not os.path.exists(self.hidraw_path):
             return False
 
         try:
-            with open(self.hidraw_path, "wb", buffering=0) as f:
+            fd = os.open(self.hidraw_path, os.O_RDWR)
+            try:
                 for pkt in packets:
-                    f.write(bytes(pkt))
-            return True
+                    self._compute_checksum(pkt)
+                    os.write(fd, pkt)
+                    # Non-blocking check for ACK from controller
+                    r, _, _ = select.select([fd], [], [], 0.05)
+                    if r:
+                        try:
+                            os.read(fd, 64)
+                        except Exception:
+                            pass
+                return True
+            finally:
+                os.close(fd)
         except PermissionError:
             return False
         except Exception:
@@ -177,8 +218,22 @@ class EvisionKeyboardDriver(KeyboardDevice):
                     self.hidraw_path = d.hidraw_path
                     break
 
+    def apply_oem_preset(self, preset_key: str) -> bool:
+        """Apply an authentic OEM K585 game preset (FPS, MMO, MOBA, RTS, Matrix)."""
+        if preset_key not in OEM_K585_PRESETS:
+            return False
+
+        info = OEM_K585_PRESETS[preset_key]
+        self.lighting_mode = info["mode"]
+        self.primary_color = info["primary_color"]
+        self.secondary_color = info["secondary_color"]
+        return self.apply_lighting()
+
     def apply_lighting(self, target_group_id: Optional[str] = None) -> bool:
-        """Apply lighting configuration to EVision keyboard."""
+        """
+        Apply lighting configuration to Redragon K585 DITI keyboard.
+        Sends: UNLOCK -> WRITE PARAMETERS -> COMMIT.
+        """
         self._ensure_valid_hidraw_path()
 
         target_group = None
@@ -201,16 +256,34 @@ class EvisionKeyboardDriver(KeyboardDevice):
             bright = self.brightness
             speed = self.speed
 
-        mode_val = EVISION_MODES.get(mode, 0x06)
-        bright_val = max(0, min(4, int(bright / 25)))
-        speed_val = max(0, min(10, int(speed / 10)))
-        random_flag = 1 if mode in [
-            LightingMode.COLOR_WAVE,
-            LightingMode.SPECTRUM_CYCLE,
-            LightingMode.RAINBOW_CIRCLE
-        ] else 0
+        mode_val = EVISION_MODES.get(mode, 6)
 
-        pkt = self.build_mode_packet(
+        # Scale brightness 0..4 (0=off, 4=max)
+        if mode == LightingMode.OFF:
+            bright_val = 0
+            color = RGBColor(0, 0, 0)
+        else:
+            bright_val = max(0, min(4, int(bright / 25)))
+
+        # Scale speed 0..4 (0=slowest, 4=fastest)
+        speed_val = max(0, min(4, int(speed / 25)))
+
+        # Random / Spectrum flag:
+        # Activated either by mode (Wave, Spectrum Cycle, Rainbow Circle)
+        # OR by explicit ColorMode.SPECTRUM choice
+        is_spectrum = (
+            self.color_mode == ColorMode.SPECTRUM
+            or mode in [
+                LightingMode.COLOR_WAVE,
+                LightingMode.SPECTRUM_CYCLE,
+                LightingMode.RAINBOW_CIRCLE
+            ]
+        )
+        random_flag = 1 if is_spectrum else 0
+
+        # Construct full transaction sequence
+        unlock_pkt = self.build_unlock_packet()
+        mode_pkt = self.build_mode_packet(
             mode=mode_val,
             brightness=bright_val,
             speed=speed_val,
@@ -218,4 +291,6 @@ class EvisionKeyboardDriver(KeyboardDevice):
             random_flag=random_flag,
             color=color
         )
-        return self.send_reports([pkt])
+        commit_pkt = self.build_commit_packet()
+
+        return self.send_reports([unlock_pkt, mode_pkt, commit_pkt])

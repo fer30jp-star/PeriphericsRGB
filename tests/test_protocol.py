@@ -51,28 +51,33 @@ class TestOmniRGBProtocols(unittest.TestCase):
 
         self.assertEqual(len(pkt), 64)
         self.assertEqual(pkt[0], 0x04) # Report ID
-        self.assertEqual(pkt[3], 0x06) # CMD_SET_PARAMETER
-        self.assertEqual(pkt[6], 0x06) # Static mode
-        self.assertEqual(pkt[11], 0)   # R
-        self.assertEqual(pkt[12], 255) # G
-        self.assertEqual(pkt[13], 200) # B
+        self.assertEqual(pkt[3], 0x06) # CMD_WRITE_MEM
+        self.assertEqual(pkt[4], 16)   # Param length
+        self.assertEqual(pkt[8], 0x06) # Static mode at offset 8
+        self.assertEqual(pkt[9], 4)    # Brightness
+        self.assertEqual(pkt[10], 5)   # Speed
+        self.assertEqual(pkt[13], 0)   # R
+        self.assertEqual(pkt[14], 255) # G
+        self.assertEqual(pkt[15], 200) # B
 
         # Checksum verification: 16-bit LE sum of pkt[3..64] at [1..2]
         calc_cs = sum(pkt[3:64]) & 0xFFFF
         stored_cs = pkt[1] | (pkt[2] << 8)
         self.assertEqual(stored_cs, calc_cs)
 
-    def test_evision_custom_color_chunking(self):
+    def test_evision_unlock_and_commit_packets(self):
         driver = EvisionKeyboardDriver(device_id="test_evision")
-        # 104 keys = 312 bytes of RGB
-        matrix = [RGBColor(255, 0, 0)] * 104
-        packets = driver.build_custom_color_packets(matrix)
+        unlock = driver.build_unlock_packet()
+        self.assertEqual(len(unlock), 64)
+        self.assertEqual(unlock[0], 0x04)
+        self.assertEqual(unlock[3], 0x01) # Unlock
+        self.assertEqual(unlock[1] | (unlock[2] << 8), sum(unlock[3:64]) & 0xFFFF)
 
-        # Should have: 1 Begin packet + chunks (312 / 54 ceil = 6 chunks) + 1 End packet = 8 packets
-        self.assertGreaterEqual(len(packets), 3)
-        self.assertEqual(packets[0][0], 0x04)
-        self.assertEqual(packets[0][1], 0x01) # Begin
-        self.assertEqual(packets[-1][1], 0x02) # End
+        commit = driver.build_commit_packet()
+        self.assertEqual(len(commit), 64)
+        self.assertEqual(commit[0], 0x04)
+        self.assertEqual(commit[3], 0x02) # Commit
+        self.assertEqual(commit[1] | (commit[2] << 8), sum(commit[3:64]) & 0xFFFF)
 
     def test_logitech_hidpp_packet(self):
         driver = LogitechMouseDriver(device_id="test_mouse")
@@ -96,6 +101,41 @@ class TestOmniRGBProtocols(unittest.TestCase):
         # Ensure only keyboards and mice are returned
         for d in devs:
             self.assertIn(d.device_type, [d.device_type.KEYBOARD, d.device_type.MOUSE])
+
+class TestNewLightingAndPresets(unittest.TestCase):
+
+    def test_matrix_rain_mode_defined_and_mapped(self):
+        from omnirgb.drivers.royuan import ROYUAN_MODES
+        from omnirgb.drivers.evision import EVISION_MODES
+
+        self.assertIn(LightingMode.DIGITAL_RAIN, ROYUAN_MODES)
+        self.assertEqual(ROYUAN_MODES[LightingMode.DIGITAL_RAIN], 11)
+
+        self.assertIn(LightingMode.DIGITAL_RAIN, EVISION_MODES)
+        self.assertEqual(EVISION_MODES[LightingMode.DIGITAL_RAIN], 15)
+
+    def test_popular_color_presets_exist(self):
+        from omnirgb.core.enums import POPULAR_COLOR_PRESETS
+        self.assertGreaterEqual(len(POPULAR_COLOR_PRESETS), 8)
+        preset_ids = [p.id for p in POPULAR_COLOR_PRESETS]
+        self.assertIn("matrix", preset_ids)
+        self.assertIn("cyberpunk", preset_ids)
+        self.assertIn("synthwave", preset_ids)
+        self.assertIn("tokyo", preset_ids)
+
+    def test_oem_k585_game_presets(self):
+        from omnirgb.drivers.evision import OEM_K585_PRESETS
+        self.assertIn("fps", OEM_K585_PRESETS)
+        self.assertIn("mmo", OEM_K585_PRESETS)
+        self.assertIn("moba", OEM_K585_PRESETS)
+        self.assertIn("rts", OEM_K585_PRESETS)
+        self.assertIn("matrix", OEM_K585_PRESETS)
+
+    def test_color_modes_and_spectrum(self):
+        from omnirgb.core.enums import ColorMode
+        driver = EvisionKeyboardDriver(device_id="test_evision")
+        driver.color_mode = ColorMode.SPECTRUM
+        self.assertEqual(driver.color_mode, ColorMode.SPECTRUM)
 
 if __name__ == "__main__":
     unittest.main()

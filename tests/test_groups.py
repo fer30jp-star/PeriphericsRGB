@@ -199,7 +199,7 @@ class TestKeyGroups(unittest.TestCase):
             random_flag=0,
             color=evision_base.color
         )
-        self.assertEqual(mode_pkt[6], 0x06) # Mode 0x06 Static
+        self.assertEqual(mode_pkt[8], 0x06) # Mode 0x06 Static at offset 8
 
 if __name__ == "__main__":
     unittest.main()
