@@ -179,15 +179,27 @@ class EvisionKeyboardDriver(KeyboardDevice):
             LightingMode.RAINBOW_CIRCLE
         ] else 0
 
-        if self.lighting_mode in [LightingMode.SECTORS, LightingMode.CUSTOM_MATRIX]:
-            # Generate custom color matrix for sectors
+        has_active_groups = bool(self.groups and any(g.keys for g in self.groups.values()))
+
+        if has_active_groups or self.lighting_mode in [LightingMode.SECTORS, LightingMode.CUSTOM_MATRIX]:
+            # Generate custom color matrix for sectors & groups
             matrix = [self.primary_color] * 104
-            # Apply sector colors
-            wasd_indices = [17, 30, 31, 32] # W, A, S, D in generic matrix
-            for idx in wasd_indices:
-                matrix[idx] = self.zone_colors.get(KeyboardZone.WASD, self.primary_color)
-            packets = self.build_custom_color_packets(matrix)
-            return self.send_reports(packets)
+            from omnirgb.core.layout import FULL_104_LAYOUT, get_all_keys_in_layout
+            for key_def in get_all_keys_in_layout(FULL_104_LAYOUT):
+                if 0 <= key_def.matrix_index < 104:
+                    # Effective color respects group priority over general keyboard color
+                    matrix[key_def.matrix_index] = self.get_effective_key_color(key_def.id)
+
+            custom_packets = self.build_custom_color_packets(matrix)
+            mode_pkt = self.build_mode_packet(
+                mode=0x14,
+                brightness=bright_val,
+                speed=speed_val,
+                direction=self.direction,
+                random_flag=0,
+                color=self.primary_color
+            )
+            return self.send_reports([mode_pkt] + custom_packets)
         else:
             pkt = self.build_mode_packet(
                 mode=mode_val,

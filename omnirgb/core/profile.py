@@ -6,7 +6,7 @@ Handles persistent profiles for keyboards and mice (Gaming, Typing, Eco, Custom)
 import os
 import json
 from typing import Dict, Any, List, Optional
-from omnirgb.core.enums import LightingMode, RGBColor, KeyboardZone
+from omnirgb.core.enums import LightingMode, RGBColor, KeyboardZone, KeyGroup
 from omnirgb.core.device import BaseDevice, KeyboardDevice, MouseDevice
 
 DEFAULT_PROFILES_DIR = os.path.expanduser("~/.config/omnirgb/profiles")
@@ -146,6 +146,66 @@ class ProfileManager:
                 profiles.append(os.path.splitext(f)[0])
         return profiles
 
+    def get_active_profile_name(self) -> str:
+        state_file = os.path.join(os.path.dirname(self.profiles_dir), "state.json")
+        if os.path.exists(state_file):
+            try:
+                with open(state_file, "r") as f:
+                    return json.load(f).get("active_profile", "Gaming")
+            except Exception:
+                pass
+        return "Gaming"
+
+    def set_active_profile_name(self, name: str):
+        state_file = os.path.join(os.path.dirname(self.profiles_dir), "state.json")
+        try:
+            with open(state_file, "w") as f:
+                json.dump({"active_profile": name}, f)
+        except Exception:
+            pass
+
+    def load_active_profile_to_devices(self, devices: List[BaseDevice]):
+        active_name = self.get_active_profile_name()
+        data = self.load_profile(active_name)
+        if data:
+            self.apply_profile_to_devices(data, devices)
+
+    def save_device_state(self, device: BaseDevice):
+        """Save a device's current state into the active profile."""
+        active_name = self.get_active_profile_name()
+        prof_data = self.load_profile(active_name) or {
+            "name": active_name,
+            "description": "Perfil activo del sistema",
+            "devices": {}
+        }
+        if "devices" not in prof_data:
+            prof_data["devices"] = {}
+
+        key = None
+        if "royuan" in device.device_id:
+            key = "royuan"
+        elif "evision" in device.device_id:
+            key = "evision"
+        elif "logitech" in device.device_id:
+            key = "logitech"
+
+        if key:
+            dev_data = {
+                "lighting_mode": device.lighting_mode.value,
+                "primary_color": device.primary_color.to_hex(),
+                "brightness": device.brightness,
+                "speed": device.speed
+            }
+            if isinstance(device, KeyboardDevice):
+                dev_data["groups"] = {
+                    gid: g.to_dict() for gid, g in device.groups.items()
+                }
+                dev_data["zone_colors"] = {
+                    z.value: c.to_hex() for z, c in device.zone_colors.items()
+                }
+            prof_data["devices"][key] = dev_data
+            self.save_profile(active_name, prof_data)
+
     def load_profile(self, name: str) -> Optional[Dict[str, Any]]:
         """Load profile by name."""
         file_path = os.path.join(self.profiles_dir, f"{name}.json")
@@ -194,14 +254,20 @@ class ProfileManager:
                 if "speed" in cfg:
                     dev.speed = cfg["speed"]
 
-                # Keyboard sector colors
-                if isinstance(dev, KeyboardDevice) and "zone_colors" in cfg:
-                    for z_name, z_hex in cfg["zone_colors"].items():
-                        try:
-                            zone = KeyboardZone(z_name)
-                            dev.zone_colors[zone] = RGBColor.from_hex(z_hex)
-                        except ValueError:
-                            pass
+                # Keyboard sector colors & groups
+                if isinstance(dev, KeyboardDevice):
+                    if "groups" in cfg:
+                        dev.groups.clear()
+                        for gid, g_data in cfg["groups"].items():
+                            grp = KeyGroup.from_dict(g_data)
+                            dev.groups[grp.id] = grp
+                    if "zone_colors" in cfg:
+                        for z_name, z_hex in cfg["zone_colors"].items():
+                            try:
+                                zone = KeyboardZone(z_name)
+                                dev.zone_colors[zone] = RGBColor.from_hex(z_hex)
+                            except ValueError:
+                                pass
 
                 # Mouse DPI & Polling Rate
                 if isinstance(dev, MouseDevice):

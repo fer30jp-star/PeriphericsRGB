@@ -143,7 +143,11 @@ class RoyuanKeyboardDriver(KeyboardDevice):
 
     def apply_lighting(self) -> bool:
         """Apply current lighting mode to ROYUAN keyboard."""
-        mode_id = ROYUAN_MODES.get(self.lighting_mode, 1)
+        has_active_groups = bool(self.groups and any(g.keys for g in self.groups.values()))
+        if has_active_groups or self.lighting_mode in [LightingMode.SECTORS, LightingMode.CUSTOM_MATRIX]:
+            mode_id = 13 # Custom / user picture mode
+        else:
+            mode_id = ROYUAN_MODES.get(self.lighting_mode, 1)
         speed_idx = int(self.speed / 25) # 0..4
         bright_idx = int(self.brightness / 25) # 0..4
         is_rainbow = (self.lighting_mode in [

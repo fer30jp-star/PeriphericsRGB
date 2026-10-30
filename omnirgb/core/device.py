@@ -8,7 +8,7 @@ from abc import ABC, abstractmethod
 from typing import Dict, List, Optional, Any, Tuple
 from omnirgb.core.enums import (
     DeviceType, ConnectionType, LightingMode,
-    KeyboardZone, RGBColor, DpiStage,
+    KeyboardZone, RGBColor, KeyGroup, DpiStage,
     MouseCapabilities, KeyboardCapabilities
 )
 
@@ -116,6 +116,84 @@ class KeyboardDevice(BaseDevice):
 
         # Per-key custom colors map {KeyIdentifier: RGBColor}
         self.key_colors: Dict[str, RGBColor] = {}
+
+        # Custom Key Groups {group_id: KeyGroup}
+        self.groups: Dict[str, KeyGroup] = {}
+
+    def create_group(self, name: str, color: RGBColor, keys: Optional[List[str]] = None) -> KeyGroup:
+        """Create a new key group. Generates a unique group ID and enforces key exclusivity."""
+        import uuid
+        group_id = f"group_{uuid.uuid4().hex[:8]}"
+        group = KeyGroup(id=group_id, name=name, color=color, keys=[])
+        self.groups[group_id] = group
+        if keys:
+            for k in keys:
+                self.add_key_to_group(group_id, k)
+        return group
+
+    def delete_group(self, group_id: str) -> bool:
+        """Delete a key group by ID."""
+        if group_id in self.groups:
+            del self.groups[group_id]
+            return True
+        return False
+
+    def add_key_to_group(self, group_id: str, key_id: str):
+        """
+        Add a key to a specific group.
+        Enforces mutual exclusivity: if key_id is in any other group, it is removed from that group.
+        """
+        if group_id not in self.groups:
+            return
+        # Remove from any other group
+        for gid, grp in self.groups.items():
+            if gid != group_id and key_id in grp.keys:
+                grp.keys.remove(key_id)
+        # Add to target group if not already present
+        if key_id not in self.groups[group_id].keys:
+            self.groups[group_id].keys.append(key_id)
+
+    def remove_key_from_group(self, group_id: str, key_id: str):
+        """Remove a key from a group."""
+        if group_id in self.groups and key_id in self.groups[group_id].keys:
+            self.groups[group_id].keys.remove(key_id)
+
+    def toggle_key_in_group(self, group_id: str, key_id: str):
+        """Toggle key in group: if it is in the group, remove it. Otherwise add it (and remove from others)."""
+        if group_id not in self.groups:
+            return
+        if key_id in self.groups[group_id].keys:
+            self.remove_key_from_group(group_id, key_id)
+        else:
+            self.add_key_to_group(group_id, key_id)
+
+    def get_group_for_key(self, key_id: str) -> Optional[KeyGroup]:
+        """Find which group a key belongs to, if any."""
+        for grp in self.groups.values():
+            if key_id in grp.keys:
+                return grp
+        return None
+
+    def get_effective_key_color(self, key_id: str) -> RGBColor:
+        """
+        Priority Rule:
+        If key_id belongs to a group, the group's color has absolute priority.
+        Otherwise, returns self.primary_color (general keyboard color).
+        """
+        grp = self.get_group_for_key(key_id)
+        if grp:
+            return grp.color
+        return self.primary_color
+
+    def get_effective_color_map(self, all_keys: List[str]) -> Dict[str, RGBColor]:
+        """Returns a dict mapping every key to its effective color."""
+        return {k: self.get_effective_key_color(k) for k in all_keys}
+
+    def to_dict(self) -> Dict[str, Any]:
+        data = super().to_dict()
+        data["groups"] = {gid: g.to_dict() for gid, g in self.groups.items()}
+        data["zone_colors"] = {z.value: c.to_hex() for z, c in self.zone_colors.items()}
+        return data
 
     def set_zone_color(self, zone: KeyboardZone, color: RGBColor):
         self.zone_colors[zone] = color

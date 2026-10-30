@@ -67,6 +67,32 @@ class RGBColor:
         return (self.r, self.g, self.b)
 
 @dataclass
+class KeyGroup:
+    id: str
+    name: str
+    color: RGBColor
+    keys: List[str] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "color": self.color.to_hex(),
+            "keys": list(self.keys)
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "KeyGroup":
+        color_val = data.get("color", "#00FF00")
+        color = RGBColor.from_hex(color_val) if isinstance(color_val, str) else RGBColor(0, 255, 0)
+        return cls(
+            id=str(data.get("id", "")),
+            name=str(data.get("name", "Grupo")),
+            color=color,
+            keys=[str(k) for k in data.get("keys", [])]
+        )
+
+@dataclass
 class DpiStage:
     stage_id: int
     dpi: int

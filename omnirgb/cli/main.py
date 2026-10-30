@@ -62,6 +62,9 @@ def cmd_battery(args):
 def cmd_set_color(args):
     """Set primary color for a device."""
     devs = PeripheralDetector.scan()
+    mgr = ProfileManager()
+    mgr.load_active_profile_to_devices(devs)
+
     target = None
     query = args.device.strip().lower()
 
@@ -87,6 +90,7 @@ def cmd_set_color(args):
     color = RGBColor.from_hex(args.color)
     target.primary_color = color
     ok = target.apply_lighting()
+    mgr.save_device_state(target)
     if ok:
         print(f"✅ Color {format_color(args.color)} aplicado a {target.display_name}")
     else:
@@ -126,6 +130,73 @@ def cmd_profile(args):
         devs = PeripheralDetector.scan()
         mgr.apply_profile_to_devices(data, devs)
         print(f"✅ Perfil '{args.apply}' aplicado a todos los dispositivos conectados.")
+
+def cmd_group(args):
+    """Manage keyboard key groups via CLI."""
+    devs = PeripheralDetector.scan()
+    mgr = ProfileManager()
+    mgr.load_active_profile_to_devices(devs)
+
+    target = None
+    query = (args.device or "keyboard").strip().lower()
+
+    for d in devs:
+        if isinstance(d, KeyboardDevice):
+            dev_id = d.device_id.lower()
+            custom = d.custom_label.lower()
+            name = d.name.lower()
+            if (
+                query in [dev_id, custom, name, "keyboard", "teclado"]
+                or query in dev_id
+                or query in custom
+                or query in name
+            ):
+                target = d
+                break
+
+    if not target:
+        print(f"❌ Error: Teclado '{args.device}' no encontrado. Usa 'omnirgb scan' para listar.")
+        return
+
+    if args.list:
+        print(f"\n🏷️  Grupos configurados para {target.display_name}:")
+        if not target.groups:
+            print("  No hay grupos configurados actualmente.")
+        for g in target.groups.values():
+            color_prev = format_color(g.color.to_hex())
+            print(f"  • [{g.name}] (Color: {color_prev}) — {len(g.keys)} teclas:")
+            print(f"      {', '.join(g.keys)}")
+        return
+
+    if args.add:
+        name = args.add
+        hex_col = args.color or "#00FF66"
+        color = RGBColor.from_hex(hex_col)
+        keys_list = [k.strip().upper() for k in args.keys.split(",")] if args.keys else []
+        norm_keys = [k if k.startswith("KEY_") else f"KEY_{k}" for k in keys_list]
+
+        target.create_group(name=name, color=color, keys=norm_keys)
+        ok = target.apply_lighting()
+        mgr.save_device_state(target)
+        print(f"✅ Grupo '{name}' creado con {len(norm_keys)} teclas y color {format_color(hex_col)}.")
+        if not ok:
+            print(f"⚠️  No se pudo escribir en el hardware de {target.display_name}. Requiere permisos udev.")
+        return
+
+    if args.remove:
+        grp_name = args.remove.strip().lower()
+        found_id = None
+        for gid, g in target.groups.items():
+            if g.id.lower() == grp_name or g.name.lower() == grp_name:
+                found_id = gid
+                break
+        if found_id:
+            target.delete_group(found_id)
+            target.apply_lighting()
+            mgr.save_device_state(target)
+            print(f"✅ Grupo '{args.remove}' eliminado. Las teclas regresaron al color general.")
+        else:
+            print(f"❌ Grupo '{args.remove}' no encontrado.")
 
 def cmd_install_udev(args):
     """Install udev rules to /etc/udev/rules.d/."""
@@ -191,6 +262,16 @@ def main():
     p_prof.add_argument("--list", "-l", action="store_true", help="Listar perfiles guardados")
     p_prof.add_argument("--apply", "-a", type=str, help="Cargar y aplicar perfil por nombre")
     p_prof.set_defaults(func=cmd_profile)
+
+    # group
+    p_grp = sub.add_parser("group", help="Administrar grupos de teclas y colores prioritarios")
+    p_grp.add_argument("--device", "-d", default="keyboard", help="Dispositivo teclado (royuan, evision, keyboard)")
+    p_grp.add_argument("--list", "-l", action="store_true", help="Listar grupos de teclas")
+    p_grp.add_argument("--add", "-a", type=str, help="Nombre del nuevo grupo")
+    p_grp.add_argument("--color", "-c", type=str, help="Color del grupo en formato HEX (#00FF00)")
+    p_grp.add_argument("--keys", "-k", type=str, help="Teclas separadas por comas (ej. W,A,S,D)")
+    p_grp.add_argument("--remove", "-r", type=str, help="Nombre o ID del grupo a eliminar")
+    p_grp.set_defaults(func=cmd_group)
 
     # gui
     p_gui = sub.add_parser("gui", help="Iniciar interfaz gráfica interactiva")

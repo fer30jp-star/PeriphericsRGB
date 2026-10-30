@@ -7,7 +7,7 @@ from typing import List, Optional
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QComboBox, QFrame, QMessageBox,
-    QStackedWidget, QSplitter, QApplication
+    QStackedWidget, QSplitter, QApplication, QTabWidget
 )
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon, QClipboard
@@ -21,6 +21,7 @@ from omnirgb.gui.widgets.keyboard_view import VisualKeyboardView
 from omnirgb.gui.widgets.mouse_view import MouseNativeView
 from omnirgb.gui.widgets.color_picker import ColorPickerWidget
 from omnirgb.gui.widgets.effects_panel import EffectsPanelWidget
+from omnirgb.gui.widgets.groups_panel import GroupsPanelWidget
 
 class MainWindow(QMainWindow):
     """Main GUI Window for OmniRGB."""
@@ -71,6 +72,9 @@ class MainWindow(QMainWindow):
         self.combo_profiles.setMinimumWidth(160)
         for p in self.profile_mgr.list_profiles():
             self.combo_profiles.addItem(p)
+        active_prof = self.profile_mgr.get_active_profile_name()
+        if active_prof in [self.combo_profiles.itemText(i) for i in range(self.combo_profiles.count())]:
+            self.combo_profiles.setCurrentText(active_prof)
         self.combo_profiles.currentTextChanged.connect(self._on_profile_selected)
 
         top_bar.addWidget(lbl_profile)
@@ -115,6 +119,7 @@ class MainWindow(QMainWindow):
         self.kbd_view = VisualKeyboardView()
         self.kbd_view.zone_selected.connect(self._on_zone_selected)
         self.kbd_view.key_clicked.connect(self._on_key_clicked)
+        self.kbd_view.key_toggled.connect(self._on_key_toggled)
         self.mouse_view = MouseNativeView()
 
         self.stacked_view.addWidget(self.kbd_view)
@@ -123,33 +128,73 @@ class MainWindow(QMainWindow):
 
         content_layout.addWidget(center_frame, stretch=1)
 
-        # Right: RGB & Dynamics Controls
+        # Right: RGB & Dynamics Controls with Tabs
         right_panel = QFrame()
-        right_panel.setFixedWidth(310)
+        right_panel.setFixedWidth(340)
         right_panel.setStyleSheet("background-color: #161b22; border: 1px solid #30363d; border-radius: 8px;")
         right_layout = QVBoxLayout(right_panel)
-        right_layout.setContentsMargins(14, 12, 14, 12)
-        right_layout.setSpacing(14)
+        right_layout.setContentsMargins(10, 10, 10, 10)
+        right_layout.setSpacing(10)
 
-        # Effects Panel
+        # Tab widget for switching between Groups and Light Effects
+        self.right_tabs = QTabWidget()
+        self.right_tabs.setStyleSheet("""
+            QTabWidget::pane {
+                border: 1px solid #30363d;
+                background-color: #161b22;
+                border-radius: 6px;
+            }
+            QTabBar::tab {
+                background-color: #0d1117;
+                color: #8b949e;
+                border: 1px solid #30363d;
+                border-bottom: none;
+                padding: 6px 10px;
+                border-top-left-radius: 6px;
+                border-top-right-radius: 6px;
+                margin-right: 2px;
+                font-size: 11px;
+                font-weight: bold;
+            }
+            QTabBar::tab:selected {
+                background-color: #161b22;
+                color: #58a6ff;
+                border-bottom: 2px solid #58a6ff;
+            }
+        """)
+
+        # Tab 1: Groups Panel (Keyboards)
+        self.groups_panel = GroupsPanelWidget()
+        self.groups_panel.general_color_changed.connect(self._on_general_color_changed)
+        self.groups_panel.groups_updated.connect(self._on_groups_updated)
+        self.groups_panel.active_group_changed.connect(self.kbd_view.set_active_group_id)
+        self.right_tabs.addTab(self.groups_panel, "🎨 Grupos")
+
+        # Tab 2: Effects Panel
+        tab_effects = QWidget()
+        layout_effects = QVBoxLayout(tab_effects)
+        layout_effects.setContentsMargins(8, 8, 8, 8)
+        layout_effects.setSpacing(12)
+
         self.effects_panel = EffectsPanelWidget()
         self.effects_panel.mode_changed.connect(self._on_mode_changed)
         self.effects_panel.brightness_changed.connect(self._on_brightness_changed)
         self.effects_panel.speed_changed.connect(self._on_speed_changed)
         self.effects_panel.direction_changed.connect(self._on_direction_changed)
-        right_layout.addWidget(self.effects_panel)
+        layout_effects.addWidget(self.effects_panel)
 
-        # Separator line
         sep = QFrame()
         sep.setFrameShape(QFrame.HLine)
         sep.setStyleSheet("color: #30363d;")
-        right_layout.addWidget(sep)
+        layout_effects.addWidget(sep)
 
-        # Color Picker
         self.color_picker = ColorPickerWidget()
         self.color_picker.color_changed.connect(self._on_color_changed)
-        right_layout.addWidget(self.color_picker)
-        right_layout.addStretch()
+        layout_effects.addWidget(self.color_picker)
+        layout_effects.addStretch()
+
+        self.right_tabs.addTab(tab_effects, "✨ Efectos")
+        right_layout.addWidget(self.right_tabs)
 
         content_layout.addWidget(right_panel)
         main_layout.addLayout(content_layout, stretch=1)
@@ -180,6 +225,7 @@ class MainWindow(QMainWindow):
     def _refresh_hardware(self):
         """Scan system and refresh device list."""
         self.devices = PeripheralDetector.scan()
+        self.profile_mgr.load_active_profile_to_devices(self.devices)
         self.device_sidebar.set_devices(self.devices)
         if self.devices:
             self._on_device_selected(self.devices[0].device_id)
@@ -208,9 +254,15 @@ class MainWindow(QMainWindow):
         # Switch view
         if dev.device_type == DeviceType.KEYBOARD:
             self.stacked_view.setCurrentWidget(self.kbd_view)
+            self.right_tabs.setTabVisible(0, True)
+            self.right_tabs.setCurrentIndex(0)
+            self.groups_panel.set_device(dev)
+            self.kbd_view.set_layout_for_device(dev.display_name)
             self.kbd_view.update_keyboard_colors(dev)
         else:
             self.stacked_view.setCurrentWidget(self.mouse_view)
+            self.right_tabs.setTabVisible(0, False)
+            self.right_tabs.setCurrentIndex(1)
             self.mouse_view.update_from_mouse(dev)
 
         # Update effects and color picker
@@ -218,6 +270,23 @@ class MainWindow(QMainWindow):
         self.effects_panel.set_brightness(dev.brightness)
         self.effects_panel.set_speed(dev.speed)
         self.color_picker.set_color(dev.primary_color)
+
+    def _on_general_color_changed(self, color: RGBColor):
+        if isinstance(self.current_device, KeyboardDevice):
+            self.current_device.primary_color = color
+            self.color_picker.set_color(color)
+            self.kbd_view.update_keyboard_colors(self.current_device)
+            self.current_device.apply_lighting()
+
+    def _on_groups_updated(self):
+        if isinstance(self.current_device, KeyboardDevice):
+            self.kbd_view.update_keyboard_colors(self.current_device)
+            self.current_device.apply_lighting()
+
+    def _on_key_toggled(self, key_id: str):
+        if isinstance(self.current_device, KeyboardDevice):
+            self.groups_panel.update_ui_from_device()
+            self.current_device.apply_lighting()
 
     def _on_zone_selected(self, zone: KeyboardZone):
         if isinstance(self.current_device, KeyboardDevice):
@@ -238,11 +307,7 @@ class MainWindow(QMainWindow):
             return
         self.current_device.primary_color = color
         if isinstance(self.current_device, KeyboardDevice):
-            if self.kbd_view.active_zone == KeyboardZone.ALL:
-                for z in KeyboardZone:
-                    self.current_device.set_zone_color(z, color)
-            else:
-                self.current_device.set_zone_color(self.kbd_view.active_zone, color)
+            self.groups_panel.update_ui_from_device()
             self.kbd_view.update_keyboard_colors(self.current_device)
 
     def _on_mode_changed(self, mode: LightingMode):
@@ -297,6 +362,7 @@ class MainWindow(QMainWindow):
                 )
 
     def _on_profile_selected(self, profile_name: str):
+        self.profile_mgr.set_active_profile_name(profile_name)
         data = self.profile_mgr.load_profile(profile_name)
         if data:
             self.profile_mgr.apply_profile_to_devices(data, self.devices)
@@ -331,6 +397,9 @@ class MainWindow(QMainWindow):
                     "speed": dev.speed
                 }
                 if isinstance(dev, KeyboardDevice):
+                    data["devices"][key]["groups"] = {
+                        gid: g.to_dict() for gid, g in dev.groups.items()
+                    }
                     data["devices"][key]["zone_colors"] = {
                         z.value: c.to_hex() for z, c in dev.zone_colors.items()
                     }
