@@ -42,6 +42,7 @@ class LightingMode(Enum):
     SECTORS = "Sector Lighting"
     CUSTOM_MATRIX = "Per-Key Custom"
     OFF = "Off"
+    SOUND_REACTIVE = "Sound Reactive"
 
 class ColorMode(Enum):
     SINGLE = "single"                          # Color fijo / personalizado
@@ -199,5 +200,6 @@ class KeyboardCapabilities:
         LightingMode.VISOR,
         LightingMode.SECTORS,
         LightingMode.CUSTOM_MATRIX,
-        LightingMode.OFF
+        LightingMode.OFF,
+        LightingMode.SOUND_REACTIVE
     ])

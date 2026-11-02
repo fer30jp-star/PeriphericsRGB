@@ -183,5 +183,71 @@ class TestNewLightingAndPresets(unittest.TestCase):
         self.assertEqual(pkt[2], 1)  # Wire speed 1 = fastest clock divider
         self.assertEqual(pkt[4], 0x08) # Rainbow / multicolor flag
 
+    def test_matrix_rain_forces_ultra_fast_hardware_clock(self):
+        """Matrix Rain must always run at the fastest hardware animation clock."""
+        from omnirgb.drivers.evision import EvisionKeyboardDriver, EVISION_MODES
+        from omnirgb.drivers.royuan import RoyuanKeyboardDriver, ROYUAN_MODES
+
+        evision = EvisionKeyboardDriver(device_id="test_evision")
+        evision.lighting_mode = LightingMode.DIGITAL_RAIN
+        evision.speed = 10  # low user speed -> still ultra fast for Matrix
+        self.assertEqual(EVISION_MODES[LightingMode.DIGITAL_RAIN], 15)
+
+        royuan = RoyuanKeyboardDriver(device_id="test_royuan")
+        royuan.lighting_mode = LightingMode.DIGITAL_RAIN
+        royuan.speed = 10
+        self.assertEqual(ROYUAN_MODES[LightingMode.DIGITAL_RAIN], 11)
+
+    def test_sound_reactive_mode_mapped_to_solid_on_both_drivers(self):
+        from omnirgb.drivers.evision import EvisionKeyboardDriver, EVISION_MODES
+        from omnirgb.drivers.royuan import RoyuanKeyboardDriver, ROYUAN_MODES
+
+        evision = EvisionKeyboardDriver(device_id="test_evision")
+        self.assertEqual(EVISION_MODES[LightingMode.SOUND_REACTIVE], 6) # Static
+
+        royuan = RoyuanKeyboardDriver(device_id="test_royuan")
+        self.assertEqual(ROYUAN_MODES[LightingMode.SOUND_REACTIVE], 1) # Static
+
+    def test_audio_wave_bottom_to_top(self):
+        """Sound reactive wave: lit band grows from bottom row towards top row."""
+        from omnirgb.core.device import KeyboardDevice
+        from omnirgb.core.layout import get_all_keys_in_layout, FULL_104_LAYOUT
+        dev = KeyboardDevice(device_id="test_kbd", name="Test", vendor_id=0x320F, product_id=0x5000)
+        dev.primary_color = RGBColor(0, 255, 65)
+        dev.audio_level = 0.0
+        self.assertEqual(dev.get_audio_wave_colors(0.0), {})
+
+        expected_count = len([k for k in get_all_keys_in_layout(FULL_104_LAYOUT)])
+        ordered = dev.get_ordered_key_ids_bottom_to_top()
+        self.assertEqual(len(ordered), expected_count)
+
+        colors = dev.get_audio_wave_colors(1.0)
+        bottom_key = ordered[0]
+        self.assertIn(bottom_key, colors)
+
+        # At half level the bottom-most keys are lit and the top-most are not
+        colors_half = dev.get_audio_wave_colors(0.5)
+        self.assertIn(ordered[0], colors_half)
+        self.assertNotIn(ordered[-1], colors_half)
+
+    def test_audio_wave_intensity_is_relative_to_level(self):
+        from omnirgb.core.device import KeyboardDevice
+        dev = KeyboardDevice(device_id="test_kbd", name="Test", vendor_id=0x320F, product_id=0x5000)
+        dev.primary_color = RGBColor(0, 255, 65)
+        colors = dev.get_audio_wave_colors(0.5)
+        for kid, col in colors.items():
+            self.assertLessEqual(col.r, 255)
+            self.assertLessEqual(col.g, int(255 * 0.5) + 1)
+            self.assertLessEqual(col.b, int(65 * 0.5) + 1)
+
+    def test_key_color_override_priority(self):
+        """Explicit per-key colors (key_colors) take priority over general color."""
+        from omnirgb.core.device import KeyboardDevice
+        dev = KeyboardDevice(device_id="test_kbd", name="Test", vendor_id=0x320F, product_id=0x5000)
+        dev.primary_color = RGBColor(255, 0, 0)
+        dev.set_key_color("KEY_W", RGBColor(0, 255, 0))
+        self.assertEqual(dev.get_effective_key_color("KEY_W").to_hex(), "#00FF00")
+        self.assertEqual(dev.get_effective_key_color("KEY_SPACE").to_hex(), "#FF0000")
+
 if __name__ == "__main__":
     unittest.main()

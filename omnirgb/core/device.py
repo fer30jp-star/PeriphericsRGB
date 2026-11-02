@@ -124,6 +124,9 @@ class KeyboardDevice(BaseDevice):
         # Custom Key Groups {group_id: KeyGroup}
         self.groups: Dict[str, KeyGroup] = {}
 
+        # Audio-reactive (Sound Reactive) engine state: smoothed 0..1 level
+        self.audio_level: float = 0.0
+
     def get_base_group(self) -> KeyGroup:
         """Get or initialize the base group (Grupo 1: Todo el Teclado)."""
         if "base_group" not in self.groups:
@@ -213,17 +216,17 @@ class KeyboardDevice(BaseDevice):
     def get_effective_key_color(self, key_id: str) -> RGBColor:
         """
         Priority Rule:
-        If key_id belongs to a custom group, that group's color has absolute priority.
+        If key_id has an explicit per-key color override (key_colors), use it.
+        Else, if key_id belongs to a custom group, that group's color has absolute priority.
         Otherwise, returns self.primary_color (general keyboard color / Grupo 1).
         """
+        key_override = self.key_colors.get(key_id)
+        if key_override is not None:
+            return key_override
         grp = self.get_group_for_key(key_id)
         if grp:
             return grp.color
         return self.primary_color
-
-    def apply_lighting(self, target_group_id: Optional[str] = None) -> bool:
-        """Override in hardware driver subclasses."""
-        return True
 
     def get_effective_color_map(self, all_keys: List[str]) -> Dict[str, RGBColor]:
         """Returns a dict mapping every key to its effective color."""
@@ -241,9 +244,48 @@ class KeyboardDevice(BaseDevice):
     def set_key_color(self, key_code: str, color: RGBColor):
         self.key_colors[key_code] = color
 
-    def apply_lighting(self) -> bool:
+    def apply_lighting(self, target_group_id: Optional[str] = None) -> bool:
         """Override in hardware driver subclasses."""
         return True
+
+    def get_ordered_key_ids_bottom_to_top(self) -> List[str]:
+        """
+        Returns the keyboard key IDs ordered from bottom row to top row
+        (physical Y axis: bottom-most key first). Used for effects that must
+        travel spatially, e.g. the audio reactive wave moving upwards.
+        """
+        from omnirgb.core.layout import get_all_keys_in_layout, FULL_104_LAYOUT
+        keys = [k.id for k in get_all_keys_in_layout(FULL_104_LAYOUT)]
+        return list(reversed(keys))
+
+    def get_audio_wave_colors(self, level: Optional[float] = None) -> Dict[str, RGBColor]:
+        """
+        Computes the per-key colors for the Sound Reactive (audio) effect.
+        The wave travels from the bottom row towards the top row as the sound
+        level (0.0 - 1.0) increases, and each lit key's intensity is relative
+        to the current sound level.
+        """
+        lvl = self.audio_level if level is None else float(level)
+        lvl = max(0.0, min(1.0, lvl))
+        ordered = self.get_ordered_key_ids_bottom_to_top()
+        n = len(ordered)
+        colors: Dict[str, RGBColor] = {}
+        if n == 0:
+            return colors
+        denom = max(n - 1, 1)
+        base = self.primary_color
+        for idx, kid in enumerate(ordered):
+            v = idx / denom  # 0.0 = bottom row, 1.0 = top row
+            lit = lvl if v <= lvl else 0.0
+            if lit <= 0.0:
+                continue
+            intensity = min(lvl, 1.0)
+            colors[kid] = RGBColor(
+                r=int(base.r * intensity),
+                g=int(base.g * intensity),
+                b=int(base.b * intensity),
+            )
+        return colors
 
 
 class MouseDevice(BaseDevice):

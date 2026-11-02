@@ -87,6 +87,11 @@ Permite seleccionar zonas clave del teclado para darles iluminación independien
 - **Eco / Stealth**: Todo el RGB apagado para máxima duración de batería del ratón y trabajo discreto.
 - **Creación de Perfiles Propios**: Guarda perfiles con un clic desde la barra superior de la interfaz.
 
+### 4. Efecto Sonido (Audio Reactive) 🔊
+- **Lluvia de RGB según el sonido**: Captura el nivel de audio en tiempo real (RMS) desde el micrófono / línea de entrada.
+- **Movimiento de abajo hacia arriba**: El efecto de sonido ilumina la banda inferior del teclado primero y va subiendo hacia las teclas superiores conforme aumenta el volumen del sonido, con intensidad proporcional al nivel sonoro (efecto relativo).
+- **Color dinámico**: El brillo y el color del RGB se escalan según la energía sonora (suave para susurros, máximo para golpes/claps).
+
 ---
 
 ## 🧪 Pruebas Unitarias

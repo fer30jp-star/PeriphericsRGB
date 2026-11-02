@@ -131,6 +131,8 @@ def cmd_set_color(args):
         effect_map = {
             "matrix": LightingMode.DIGITAL_RAIN,
             "rain": LightingMode.DIGITAL_RAIN,
+            "sound": LightingMode.SOUND_REACTIVE,
+            "audio": LightingMode.SOUND_REACTIVE,
             "wave": LightingMode.COLOR_WAVE,
             "breathing": LightingMode.BREATHING,
             "spectrum": LightingMode.SPECTRUM_CYCLE,

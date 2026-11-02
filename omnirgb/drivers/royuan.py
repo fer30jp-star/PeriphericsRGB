@@ -5,6 +5,7 @@ Supports Epomaker, Attack Shark, RK, Xinmeng, Akko, and white-label mechanical k
 """
 
 import os
+import select
 import struct
 from typing import Optional, Dict
 from omnirgb.core.device import KeyboardDevice
@@ -40,6 +41,7 @@ ROYUAN_MODES: Dict[LightingMode, int] = {
     LightingMode.CUSTOM_MATRIX: 13, # User picture / per-key custom matrix
     LightingMode.SECTORS: 13,
     LightingMode.OFF: 0,
+    LightingMode.SOUND_REACTIVE: 1,  # Sound Reactive -> expressed as Static w/ audio-driven brightness
 }
 
 class RoyuanKeyboardDriver(KeyboardDevice):
@@ -128,27 +130,26 @@ class RoyuanKeyboardDriver(KeyboardDevice):
             return False
 
         try:
-            # First try direct hidraw ioctl/write
-            # On Linux hidraw, sending Feature Report is done via HIDIOCSFEATURE ioctl
-            import fcntl
-            # HIDIOCSFEATURE(len) macro: _IOC(_IOC_WRITE|_IOC_READ, 'H', 0x06, len)
-            # len is 64 bytes + 1 report ID byte = 65 bytes
-            HIDIOCSFEATURE_65 = 0xC0414806  # or use report ID prefix 0x00
-            
-            # Format report with report ID 0
-            payload = bytes([0x00]) + report_bytes
-            with open(self.hidraw_path, "wb", buffering=0) as f:
-                try:
-                    fcntl.ioctl(f.fileno(), HIDIOCSFEATURE_65, payload)
-                    return True
-                except Exception:
-                    # Fallback to direct write
-                    f.write(report_bytes)
-                    return True
+            fd = os.open(self.hidraw_path, os.O_RDWR)
+            try:
+                os.write(fd, bytes(report_bytes))
+                # Non blocking check for ACK from controller
+                r, _, _ = select.select([fd], [], [], 0.05)
+                if r:
+                    try:
+                        os.read(fd, 64)
+                    except Exception:
+                        pass
+                return True
+            finally:
+                os.close(fd)
         except PermissionError:
             # User hasn't run install_udev.sh yet
             return False
         except Exception as e:
+            import traceback
+            print(f"[OmniRGB][ROYuan] send_feature_report error on {self.hidraw_path}: {e}")
+            traceback.print_exc()
             return False
 
     def _ensure_valid_hidraw_path(self):
@@ -191,14 +192,30 @@ class RoyuanKeyboardDriver(KeyboardDevice):
 
         # Speed scaling: ROYUAN wire speed 1 (fastest) to 5 (slowest)
         # speed_idx 4 produces wire speed 1
-        speed_idx = max(0, min(4, int(speed / 25)))
-        if speed >= 70 or (mode == LightingMode.DIGITAL_RAIN and speed >= 40):
-            speed_idx = 4 # Maximum animation clock for high speed and Matrix rain
+        if mode == LightingMode.DIGITAL_RAIN:
+            speed_idx = 4 # Matrix Rain: max animation clock on ROYUAN
+        else:
+            speed_idx = max(0, min(4, int(speed / 25)))
+            if speed >= 70:
+                speed_idx = 4 # Maximum animation clock for high speed
 
         bright_idx = max(0, min(4, int(bright / 25)))
 
+        # Sound Reactive (audio): color and brightness are driven by the live
+        # sound level (0.0 - 1.0) captured from the microphone / audio input.
+        if mode == LightingMode.SOUND_REACTIVE:
+            level = max(0.0, min(1.0, float(self.audio_level)))
+            color = RGBColor(
+                r=int(self.primary_color.r * level),
+                g=int(self.primary_color.g * level),
+                b=int(self.primary_color.b * level),
+            )
+            bright_idx = max(0, min(4, int(round(level * (bright / 25.0)))))
+
         # Color mode handling
-        if self.color_mode in [ColorMode.MULTICOLOR_SIMULTANEOUS, ColorMode.RANDOM_COLORS]:
+        if mode == LightingMode.SOUND_REACTIVE:
+            is_rainbow = False
+        elif self.color_mode in [ColorMode.MULTICOLOR_SIMULTANEOUS, ColorMode.RANDOM_COLORS]:
             is_rainbow = True
             if mode == LightingMode.STATIC:
                 mode_id = 3 # Color wave for simultaneous multicolor

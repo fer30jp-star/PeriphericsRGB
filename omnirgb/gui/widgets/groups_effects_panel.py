@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QColorDialog, QInputDialog, QMessageBox, QSizePolicy,
     QGridLayout, QButtonGroup, QRadioButton
 )
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QTimer
 from PySide6.QtGui import QColor, QKeyEvent
 
 from omnirgb.core.enums import (
@@ -27,9 +27,11 @@ from omnirgb.core.device import KeyboardDevice
 from omnirgb.core.layout import (
     normalize_key_str, parse_keys_from_input, get_key_display_label
 )
+from omnirgb.core.audio import AudioEngine
 from omnirgb.drivers.evision import OEM_K585_PRESETS
 
 AVAILABLE_EFFECTS = [
+    ("🔊 Sonido (Audio Reactive)", LightingMode.SOUND_REACTIVE),
     ("🌧️ Lluvia Matrix (Digital Rain)", LightingMode.DIGITAL_RAIN),
     ("🌊 Olas de Color (Color Wave)", LightingMode.COLOR_WAVE),
     ("🌬️ Respiración (Breathing)", LightingMode.BREATHING),
@@ -157,6 +159,11 @@ class GroupsEffectsPanelWidget(QWidget):
         self.keyboard_dev: Optional[KeyboardDevice] = None
         self.active_custom_group_id: Optional[str] = None
         self._init_ui()
+        # Audio engine for the Sound Reactive lighting effect
+        self.audio_engine = AudioEngine()
+        self.sound_timer = QTimer(self)
+        self.sound_timer.setInterval(50)  # 20 Hz audio level refresh
+        self.sound_timer.timeout.connect(self._on_audio_tick)
 
     def _init_ui(self):
         root_layout = QVBoxLayout(self)
@@ -793,7 +800,41 @@ class GroupsEffectsPanelWidget(QWidget):
         base.effect = mode
         self.keyboard_dev.lighting_mode = mode
         self.settings_changed.emit()
+        if mode == LightingMode.SOUND_REACTIVE:
+            self._start_audio_engine()
+        else:
+            self._stop_audio_engine()
+            # Clear per-key overrides applied by the audio wave so the general
+            # group / base colors take priority again.
+            self.keyboard_dev.key_colors = {}
         self.keyboard_dev.apply_lighting()
+
+    def _start_audio_engine(self):
+        """Start the audio level monitor for the Sound Reactive effect."""
+        self._stop_audio_engine()
+        self.sound_timer.start()
+        self.audio_engine.start(self._on_audio_level)
+
+    def _stop_audio_engine(self):
+        """Stop the audio level monitor."""
+        self.sound_timer.stop()
+        self.audio_engine.stop()
+
+    def _on_audio_tick(self):
+        """Poll the smoothed audio level and push it to the hardware/device."""
+        dev = self.keyboard_dev
+        if not dev:
+            return
+        # If no audio backend is available, do not force the keyboard off;
+        # keep the last applied lighting state.
+        if not self.audio_engine.is_available:
+            return
+        level = self.audio_engine.get_level()
+        dev.audio_level = level
+        # Compute the bottom-to-top sound reactive wave colors and apply
+        colors = dev.get_audio_wave_colors(level)
+        dev.key_colors = colors
+        dev.apply_lighting()
 
     def _on_color_mode_changed(self, index: int):
         if not self.keyboard_dev:
@@ -1033,6 +1074,8 @@ class GroupsEffectsPanelWidget(QWidget):
         if grp:
             grp.effect = self.combo_effect_custom.itemData(index)
             self.settings_changed.emit()
+            # Apply immediately so the group reflects its new effect on hardware
+            self.keyboard_dev.apply_lighting(self.active_custom_group_id)
 
     def _on_pick_custom_color(self):
         if not self.keyboard_dev or not self.active_custom_group_id:
@@ -1046,6 +1089,9 @@ class GroupsEffectsPanelWidget(QWidget):
             grp.color = RGBColor(new_q.red(), new_q.green(), new_q.blue())
             self.update_ui_from_device()
             self.settings_changed.emit()
+            # Apply immediately so the group reflects its new color on hardware
+            if self.active_custom_group_id:
+                self.keyboard_dev.apply_lighting(self.active_custom_group_id)
 
     def _on_single_key_recorded(self, key_id: str):
         if not self.keyboard_dev:

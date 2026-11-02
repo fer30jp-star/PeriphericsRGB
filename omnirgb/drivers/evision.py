@@ -43,6 +43,7 @@ EVISION_MODES: Dict[LightingMode, int] = {
     LightingMode.CUSTOM_MATRIX: 20,   # Coastal / Custom Per-Key (指点江山)
     LightingMode.SECTORS: 20,
     LightingMode.OFF: 6,              # Static with brightness 0
+    LightingMode.SOUND_REACTIVE: 6,   # Sound Reactive -> expressed as Static w/ audio-driven brightness
 }
 
 # OEM Game Presets for Redragon K585 (from UserDengColor_0.userd)
@@ -225,6 +226,12 @@ class EvisionKeyboardDriver(KeyboardDevice):
         self.lighting_mode = info["mode"]
         self.primary_color = info["primary_color"]
         self.secondary_color = info["secondary_color"]
+        # Keep the base group in sync so apply_lighting() resolves the preset
+        base = self.get_base_group()
+        base.effect = info["mode"]
+        base.color = info["primary_color"]
+        if preset_key == "matrix":
+            base.speed = 100
         return self.apply_lighting()
 
     def apply_lighting(self, target_group_id: Optional[str] = None) -> bool:
@@ -270,12 +277,24 @@ class EvisionKeyboardDriver(KeyboardDevice):
             speed_val = 25
         elif speed >= 50:
             speed_val = max(18, speed_val)
+        if mode == LightingMode.DIGITAL_RAIN:
+            speed_val = 25 # Matrix Rain always runs at the ultra-fast hardware clock
 
-        if mode == LightingMode.DIGITAL_RAIN and speed >= 40:
-            speed_val = 25 # Maximum speed for Matrix Rain effect
+        # Sound Reactive (audio): color and brightness are driven by the live
+        # sound level (0.0 - 1.0) captured from the microphone / audio input.
+        if mode == LightingMode.SOUND_REACTIVE:
+            level = max(0.0, min(1.0, float(self.audio_level)))
+            color = RGBColor(
+                r=int(self.primary_color.r * level),
+                g=int(self.primary_color.g * level),
+                b=int(self.primary_color.b * level),
+            )
+            bright_val = max(0, min(4, int(round(level * (bright / 25.0)))))
 
         # Determine DengCheck (Multicolor simultaneous vs single color / cycle)
-        if self.color_mode in [ColorMode.MULTICOLOR_SIMULTANEOUS, ColorMode.RANDOM_COLORS]:
+        if mode == LightingMode.SOUND_REACTIVE:
+            random_flag = 0
+        elif self.color_mode in [ColorMode.MULTICOLOR_SIMULTANEOUS, ColorMode.RANDOM_COLORS]:
             random_flag = 1 # Simultaneous different colors across keys
             if mode == LightingMode.STATIC:
                 mode_val = 1 # Wave in multicolor mode
