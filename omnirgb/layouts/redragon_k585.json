@@ -1,0 +1,197 @@
+{
+  "id": "redragon_k585",
+  "name": "Redragon K585 DITI (medio teclado gamer, 42 teclas)",
+  "description": "Teclado para una mano, sin tecla Win, con macros G en el extremo izquierdo. Tiene su propia numeración de LEDs (50 posiciones por columnas), distinta de los teclados completos EVision y de la tabla interna del software OEM. Los índices salen de la calibración en un K585 real.",
+  "devices": [
+    {
+      "vid": "0x320f",
+      "pid": "0x5000"
+    }
+  ],
+  "rows": [
+    [
+      {
+        "gap": 1.25
+      },
+      {
+        "id": "KEY_ESC",
+        "label": "Esc"
+      },
+      {
+        "gap": 0.5
+      },
+      {
+        "id": "KEY_F1"
+      },
+      {
+        "id": "KEY_F2"
+      },
+      {
+        "id": "KEY_F3"
+      },
+      {
+        "id": "KEY_F4"
+      },
+      {
+        "id": "KEY_F5"
+      }
+    ],
+    [
+      {
+        "id": "KEY_G1",
+        "label": "G1"
+      },
+      {
+        "gap": 0.25
+      },
+      {
+        "id": "KEY_GRAVE"
+      },
+      {
+        "id": "KEY_1"
+      },
+      {
+        "id": "KEY_2"
+      },
+      {
+        "id": "KEY_3"
+      },
+      {
+        "id": "KEY_4"
+      },
+      {
+        "id": "KEY_5"
+      },
+      {
+        "id": "KEY_6"
+      }
+    ],
+    [
+      {
+        "id": "KEY_G2",
+        "label": "G2"
+      },
+      {
+        "gap": 0.25
+      },
+      {
+        "id": "KEY_TAB"
+      },
+      {
+        "id": "KEY_Q"
+      },
+      {
+        "id": "KEY_W"
+      },
+      {
+        "id": "KEY_E"
+      },
+      {
+        "id": "KEY_R"
+      },
+      {
+        "id": "KEY_T"
+      }
+    ],
+    [
+      {
+        "id": "KEY_G3",
+        "label": "G3"
+      },
+      {
+        "gap": 0.25
+      },
+      {
+        "id": "KEY_CAPS"
+      },
+      {
+        "id": "KEY_A"
+      },
+      {
+        "id": "KEY_S"
+      },
+      {
+        "id": "KEY_D"
+      },
+      {
+        "id": "KEY_F"
+      },
+      {
+        "id": "KEY_G"
+      }
+    ],
+    [
+      {
+        "id": "KEY_G4",
+        "label": "G4"
+      },
+      {
+        "gap": 0.25
+      },
+      {
+        "id": "KEY_LSHIFT"
+      },
+      {
+        "id": "KEY_Z"
+      },
+      {
+        "id": "KEY_X"
+      },
+      {
+        "id": "KEY_C"
+      },
+      {
+        "id": "KEY_V"
+      },
+      {
+        "id": "KEY_B"
+      }
+    ],
+    [
+      {
+        "id": "KEY_G5",
+        "label": "G5"
+      },
+      {
+        "gap": 0.25
+      },
+      {
+        "id": "KEY_LCTRL"
+      },
+      {
+        "id": "KEY_FN",
+        "label": "Fn"
+      },
+      {
+        "id": "KEY_LALT"
+      },
+      {
+        "id": "KEY_SPACE",
+        "w": 2.75
+      },
+      {
+        "id": "KEY_G6",
+        "label": "G6"
+      },
+      {
+        "id": "KEY_G7",
+        "label": "G7"
+      }
+    ]
+  ],
+  "leds": {
+    "KEY_ESC": 0,
+    "KEY_GRAVE": 1,
+    "KEY_TAB": 2,
+    "KEY_CAPS": 3,
+    "KEY_LSHIFT": 4,
+    "KEY_LCTRL": 5,
+    "KEY_G2": 7,
+    "KEY_F1": 8,
+    "KEY_1": 9,
+    "KEY_Q": 10,
+    "KEY_A": 11
+  },
+  "led_count": 50,
+  "leds_exclusive": true
+}

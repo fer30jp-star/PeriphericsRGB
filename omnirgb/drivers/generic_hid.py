@@ -31,8 +31,8 @@ class GenericHIDKeyboard(KeyboardDevice):
         )
         self.custom_label = "Teclado Genérico"
 
-    def apply_lighting(self) -> bool:
-        # Software representation
+    def apply_native(self) -> bool:
+        # Software representation only (no known protocol)
         return True
 
 

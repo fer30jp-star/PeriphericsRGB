@@ -253,10 +253,183 @@ def get_layout_key_ids(layout: List[List[KeyDef]]) -> List[str]:
     """Return list of key IDs for the layout."""
     return [k.id for k in get_all_keys_in_layout(layout)]
 
-# Quick mapping of Key ID -> KeyDef
-_KEY_DEF_MAP: Dict[str, KeyDef] = {
-    k.id: k for k in get_all_keys_in_layout(FULL_104_LAYOUT)
+# ==============================================================================
+# MODULAR LAYOUT REGISTRY
+# ==============================================================================
+# Every keyboard model is a "layout module": its physical keys, their geometry
+# and (optionally) the LED index of each key for its driver. Full-size boards
+# use the built-in "full_104"; special boards (e.g. the Redragon K585 DITI half
+# keyboard) ship their own JSON file in omnirgb/layouts/, and users can drop
+# extra ones in ~/.config/omnirgb/layouts/ (same id = override).
+#
+# JSON format:
+# {
+#   "id": "redragon_k585", "name": "...", "description": "...",
+#   "devices": [{"vid": "0x320f", "pid": "0x5000"}],   # default layout for these
+#   "rows": [[{"gap": 1.25}, {"id": "KEY_ESC", "label": "Esc"}, ...], ...],
+#   "leds": {"KEY_W": 44, ...},                         # driver LED indices
+#   "led_count": 50,                                    # optional: LED slots of this model
+#   "leds_exclusive": true                              # optional: ignore the driver's generic map
+# }
+# Key items: {"id", "label"?, "w"? (width in U), "zone"?}; a bare string is
+# also accepted ("KEY_W"). {"gap": w} is an empty space.
+
+import json
+import os
+from dataclasses import field
+from typing import Tuple
+
+BUILTIN_LAYOUTS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "layouts")
+USER_LAYOUTS_DIR = os.path.expanduser("~/.config/omnirgb/layouts")
+LEGACY_LAYOUT_IDS = {"full": "full_104", "compact": "compact_60"}
+
+
+@dataclass
+class KeyboardLayout:
+    id: str
+    name: str
+    rows: List[List[KeyDef]]
+    leds: Dict[str, int] = field(default_factory=dict)
+    devices: List[Tuple[int, int]] = field(default_factory=list)
+    description: str = ""
+    source: str = "builtin"
+    led_count: int = 0
+    leds_exclusive: bool = False
+
+    def key_ids(self) -> List[str]:
+        return get_layout_key_ids(self.rows)
+
+
+_STANDARD_KEYS: Dict[str, KeyDef] = {
+    k.id: k for layout in (FULL_104_LAYOUT, COMPACT_60_LAYOUT) for k in get_all_keys_in_layout(layout)
 }
+
+
+def _parse_hex(v) -> int:
+    return int(v, 16) if isinstance(v, str) else int(v)
+
+
+def parse_layout_json(data: dict, source: str = "json") -> KeyboardLayout:
+    rows: List[List[KeyDef]] = []
+    for r, row in enumerate(data.get("rows", [])):
+        out_row: List[KeyDef] = []
+        for c, item in enumerate(row):
+            if isinstance(item, str):
+                item = {"id": item}
+            if "gap" in item:
+                out_row.append(KeyDef(f"SPACER_{r}_{c}", "", float(item["gap"]), is_spacer=True))
+                continue
+            kid = str(item["id"]).upper()
+            std = _STANDARD_KEYS.get(kid)
+            zone = std.zone if std else KeyboardZone.MODIFIERS
+            if "zone" in item:
+                try:
+                    zone = KeyboardZone(item["zone"])
+                except ValueError:
+                    pass
+            out_row.append(KeyDef(
+                id=kid,
+                label=str(item.get("label", std.label if std else kid.replace("KEY_", ""))),
+                width=float(item.get("w", std.width if std else 1.0)),
+                zone=zone,
+                matrix_index=std.matrix_index if std else 0,
+            ))
+        rows.append(out_row)
+    devices = []
+    for d in data.get("devices", []):
+        try:
+            devices.append((_parse_hex(d["vid"]), _parse_hex(d["pid"])))
+        except (KeyError, ValueError, TypeError):
+            pass
+    leds = {}
+    for k, v in data.get("leds", {}).items():
+        if v is not None:
+            leds[str(k).upper()] = int(v)
+    return KeyboardLayout(
+        id=str(data["id"]),
+        name=str(data.get("name", data["id"])),
+        rows=rows,
+        leds=leds,
+        devices=devices,
+        description=str(data.get("description", "")),
+        source=source,
+        led_count=int(data.get("led_count", 0)),
+        leds_exclusive=bool(data.get("leds_exclusive", False)),
+    )
+
+
+_LAYOUT_CACHE: Optional[Dict[str, KeyboardLayout]] = None
+
+
+def load_layouts(force: bool = False) -> Dict[str, KeyboardLayout]:
+    """Built-in layouts + JSON modules (package dir, then user dir overrides)."""
+    global _LAYOUT_CACHE
+    if _LAYOUT_CACHE is not None and not force:
+        return _LAYOUT_CACHE
+    layouts: Dict[str, KeyboardLayout] = {
+        "full_104": KeyboardLayout("full_104", "Completo 104 teclas (con numérico)", FULL_104_LAYOUT),
+        "compact_60": KeyboardLayout("compact_60", "Compacto 60%", COMPACT_60_LAYOUT),
+    }
+    for folder, src in ((BUILTIN_LAYOUTS_DIR, "builtin"), (USER_LAYOUTS_DIR, "user")):
+        if not os.path.isdir(folder):
+            continue
+        for fname in sorted(os.listdir(folder)):
+            if not fname.endswith(".json"):
+                continue
+            path = os.path.join(folder, fname)
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    lay = parse_layout_json(json.load(f), source=f"{src}:{path}")
+                layouts[lay.id] = lay
+            except Exception as exc:
+                print(f"[OmniRGB] layout inválido {path}: {exc}")
+    _LAYOUT_CACHE = layouts
+    return layouts
+
+
+def list_layouts() -> List[KeyboardLayout]:
+    return list(load_layouts().values())
+
+
+def get_layout(layout_id: Optional[str]) -> KeyboardLayout:
+    layouts = load_layouts()
+    lid = LEGACY_LAYOUT_IDS.get(layout_id or "", layout_id or "full_104")
+    return layouts.get(lid) or layouts["full_104"]
+
+
+def default_layout_for(vendor_id: int, product_id: int) -> Optional[str]:
+    for lay in load_layouts().values():
+        if (vendor_id, product_id) in lay.devices:
+            return lay.id
+    return None
+
+
+def _key_def_map() -> Dict[str, KeyDef]:
+    """Every known key (standard + keys defined only by layout modules, e.g. macros)."""
+    mapping = dict(_STANDARD_KEYS)
+    for lay in load_layouts().values():
+        for k in get_all_keys_in_layout(lay.rows):
+            mapping.setdefault(k.id, k)
+    return mapping
+
+
+class _KeyDefMapProxy(dict):
+    """Lazy view so module-level users of _KEY_DEF_MAP also see layout-module keys."""
+    def _m(self):
+        return _key_def_map()
+
+    def __contains__(self, key):
+        return key in self._m()
+
+    def __getitem__(self, key):
+        return self._m()[key]
+
+    def get(self, key, default=None):
+        return self._m().get(key, default)
+
+
+# Quick mapping of Key ID -> KeyDef
+_KEY_DEF_MAP: Dict[str, KeyDef] = _KeyDefMapProxy()
 
 def get_key_display_label(key_id: str) -> str:
     """Return clean human-readable label for a key ID, e.g. KEY_W -> 'W'."""

@@ -5,12 +5,13 @@ Allows controlling gaming keyboards and mice directly from scripts or terminal.
 
 import sys
 import argparse
+import threading
 from typing import Optional
 from omnirgb.core.detector import PeripheralDetector
 from omnirgb.core.enums import DeviceType, KeyboardZone, LightingMode, RGBColor, ColorMode
 from omnirgb.core.device import KeyboardDevice, MouseDevice
 from omnirgb.core.profile import ProfileManager
-from omnirgb.core.layout import parse_keys_from_input, get_key_display_label
+from omnirgb.core.layout import parse_keys_from_input, get_key_display_label, normalize_key_str
 
 def format_color(hex_str: str) -> str:
     """Return ANSI color preview."""
@@ -300,6 +301,72 @@ def cmd_install_udev(args):
     except Exception as e:
         print(f"❌ Error al instalar reglas udev: {e}")
 
+def cmd_calibrate(args):
+    """
+    Interactive per-key LED calibration: lights one LED index at a time and asks
+    which key lit up. The result overrides the driver's built-in LED map.
+    """
+    from omnirgb.core.device import save_calibrated_led_map, load_calibrated_led_map
+
+    devs = PeripheralDetector.scan()
+    query = (args.device or "evision").lower()
+    target = next((d for d in devs if isinstance(d, KeyboardDevice) and
+                   (query in d.device_id.lower() or query in d.name.lower())), None)
+    if not target:
+        print(f"❌ Teclado '{args.device}' no encontrado (usa 'omnirgb scan').")
+        return
+    if not target.supports_per_key or not target.led_probe_safe:
+        print(f"❌ {target.display_name} no se puede calibrar LED por LED.")
+        print(f"   {target.per_key_note}")
+        return
+
+    if args.layout:
+        target.layout_name = args.layout
+    mapping = dict(load_calibrated_led_map(target.vendor_id, target.product_id, target.layout_id))
+    first = args.start
+    last = args.end if args.end is not None else target.led_slots() - 1
+    print(f"🔦 Calibrando {target.display_name} (layout {target.layout_id}): LEDs {first}..{last}.")
+    print("   Escribe la tecla que se encendió (ej: w, space, f1, g2), Enter = ninguna, 'salir' = terminar.")
+    color = RGBColor(255, 255, 255)
+
+    current = [first]
+    stop = threading.Event()
+
+    def keepalive():
+        while not stop.wait(0.15):
+            target.send_led_colors({current[0]: color})
+    if target.needs_keepalive():
+        threading.Thread(target=keepalive, daemon=True).start()
+
+    try:
+        for idx in range(first, last + 1):
+            current[0] = idx
+            if not target.send_led_colors({idx: color}):
+                print("❌ No se pudo escribir en el teclado (¿permisos udev?).")
+                return
+            ans = input(f"  LED {idx:3d} → ").strip()
+            if ans.lower() == "salir":
+                break
+            if not ans:
+                continue
+            # Unknown names are kept as new keys: special keyboards have their own
+            key_id = normalize_key_str(ans) or normalize_key_str(f"KEY_{ans.upper()}")
+            if not key_id:
+                if not ans.replace("_", "").isalnum():
+                    print("     (nombre no válido, se omite)")
+                    continue
+                key_id = f"KEY_{ans.upper()}"
+            mapping = {k: v for k, v in mapping.items() if v != idx}
+            mapping[key_id] = idx
+            print(f"     {key_id} = {idx}")
+    finally:
+        stop.set()
+        path = save_calibrated_led_map(target.vendor_id, target.product_id, mapping, target.layout_id)
+        print(f"💾 Calibración guardada en {path} ({len(mapping)} teclas).")
+        target.end_direct()
+        target.apply_native()
+
+
 def main():
     parser = argparse.ArgumentParser(
         prog="omnirgb",
@@ -350,6 +417,14 @@ def main():
     p_grp.add_argument("--keys", "-k", type=str, help="Teclas o texto escrito (ej: asdw o W,A,S,D)")
     p_grp.add_argument("--remove", "-r", type=str, help="Nombre o ID del grupo a eliminar")
     p_grp.set_defaults(func=cmd_group)
+
+    # calibrate
+    p_cal = sub.add_parser("calibrate", help="Calibrar el mapa de LEDs por tecla (enciende un LED a la vez)")
+    p_cal.add_argument("--device", "-d", default="evision", help="Teclado a calibrar (evision, royuan...)")
+    p_cal.add_argument("--start", type=int, default=0, help="Primer índice de LED")
+    p_cal.add_argument("--end", type=int, default=None, help="Último índice de LED (por defecto, el último del teclado)")
+    p_cal.add_argument("--layout", help="Layout a calibrar (full_104, redragon_k585...)")
+    p_cal.set_defaults(func=cmd_calibrate)
 
     # gui
     p_gui = sub.add_parser("gui", help="Iniciar interfaz gráfica interactiva")

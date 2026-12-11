@@ -147,6 +147,7 @@ class MainWindow(QMainWindow):
         self.keyboard_panel = GroupsEffectsPanelWidget()
         self.keyboard_panel.settings_changed.connect(self._on_settings_changed)
         self.keyboard_panel.apply_requested.connect(self._on_group_apply_requested)
+        self.keyboard_panel.engine.hardware_result.connect(self._on_hardware_result)
 
         # Mouse View
         self.mouse_view = MouseNativeView()
@@ -196,7 +197,11 @@ class MainWindow(QMainWindow):
     def _refresh_hardware(self):
         """Scan system and refresh device list."""
         self.devices = PeripheralDetector.scan()
-        self.profile_mgr.load_active_profile_to_devices(self.devices)
+        # Keyboards are written by the engine, in the background
+        self.profile_mgr.load_active_profile_to_devices(self.devices, push_to_hardware=False)
+        self.keyboard_panel.engine.set_keyboards(
+            [d for d in self.devices if isinstance(d, KeyboardDevice)]
+        )
         self.device_sidebar.set_devices(self.devices)
         if self.devices:
             self._on_device_selected(self.devices[0].device_id)
@@ -233,26 +238,38 @@ class MainWindow(QMainWindow):
         pass
 
     def _on_group_apply_requested(self, group_id: str):
-        """Immediately apply specified group settings to hardware."""
+        """Apply the whole composed frame (base effect + groups) to hardware."""
         if isinstance(self.current_device, KeyboardDevice):
-            success = self.current_device.apply_lighting(group_id)
-            if success:
-                self.profile_mgr.save_device_state(self.current_device)
-                QMessageBox.information(
-                    self,
-                    "Efecto Aplicado",
-                    f"✅ Efecto aplicado con éxito a:\n{self.current_device.display_name}"
-                )
-            else:
-                QMessageBox.warning(
-                    self,
-                    "Aviso de Hardware",
-                    f"No se pudo escribir en {self.current_device.hidraw_path}."
-                )
+            self._apply_keyboard(self.current_device)
+
+    def _apply_keyboard(self, dev: KeyboardDevice):
+        """Save and send in the background: a flash upload can take several seconds."""
+        self.profile_mgr.save_device_state(dev)
+        self.perm_banner.setText(f"⏳ Enviando a {dev.display_name}…")
+        self.perm_banner.setStyleSheet("color: #d29922; font-weight: 500; font-size: 11px;")
+        self.keyboard_panel.engine.push_hardware(immediate=True, device=dev)
+
+    def _on_hardware_result(self, device_id: str, ok: bool):
+        dev = next((d for d in self.devices if d.device_id == device_id), None)
+        if dev is None:
+            return
+        if ok:
+            self.perm_banner.setText(f"✅ {dev.display_name}: aplicado.")
+            self.perm_banner.setStyleSheet("color: #3fb950; font-weight: 500; font-size: 11px;")
+        else:
+            self.perm_banner.setText(
+                f"⚠️ {dev.display_name}: no se pudo escribir en {dev.hidraw_path}. "
+                "Si persiste, revisa permisos udev o reconecta el teclado."
+            )
+            self.perm_banner.setStyleSheet("color: #f85149; font-weight: 500; font-size: 11px;")
 
     def _on_apply_clicked(self):
         """Commit current configuration to physical hardware."""
         if not self.current_device:
+            return
+
+        if isinstance(self.current_device, KeyboardDevice):
+            self._apply_keyboard(self.current_device)
             return
 
         success = self.current_device.apply_lighting()
@@ -288,55 +305,31 @@ class MainWindow(QMainWindow):
         self.profile_mgr.set_active_profile_name(profile_name)
         data = self.profile_mgr.load_profile(profile_name)
         if data:
-            self.profile_mgr.apply_profile_to_devices(data, self.devices)
+            self.profile_mgr.apply_profile_to_devices(data, self.devices, push_to_hardware=False)
+            self.keyboard_panel.engine.set_keyboards(
+                [d for d in self.devices if isinstance(d, KeyboardDevice)]
+            )
             if self.current_device:
                 self._on_device_selected(self.current_device.device_id)
 
     def _on_save_profile(self):
-        cur_profile = self.combo_profiles.currentText()
-        if not cur_profile:
-            cur_profile = "MiPerfil"
-
-        data = {
-            "name": cur_profile,
-            "description": "Perfil personalizado por usuario",
-            "devices": {}
-        }
-        for dev in self.devices:
-            key = None
-            if "royuan" in dev.device_id:
-                key = "royuan"
-            elif "evision" in dev.device_id:
-                key = "evision"
-            elif "logitech" in dev.device_id:
-                key = "logitech"
-
-            if key:
-                data["devices"][key] = {
-                    "lighting_mode": dev.lighting_mode.value,
-                    "primary_color": dev.primary_color.to_hex(),
-                    "brightness": dev.brightness,
-                    "speed": dev.speed
-                }
-                if isinstance(dev, KeyboardDevice):
-                    data["devices"][key]["groups"] = {
-                        gid: g.to_dict() for gid, g in dev.groups.items()
-                    }
-                    data["devices"][key]["zone_colors"] = {
-                        z.value: c.to_hex() for z, c in dev.zone_colors.items()
-                    }
-                elif isinstance(dev, MouseDevice):
-                    data["devices"][key]["dpi"] = dev.current_dpi
-                    data["devices"][key]["polling_rate"] = dev.polling_rate
-
-        self.profile_mgr.save_profile(cur_profile, data)
-        QMessageBox.information(self, "Perfil Guardado", f"✅ Perfil '{cur_profile}' guardado correctamente.")
+        cur_profile = self.combo_profiles.currentText() or "MiPerfil"
+        # Persists everything: base group, custom groups (effect, color mode,
+        # speed, brightness), zone colors, layout, DPI and polling rate.
+        if self.profile_mgr.save_devices_to_profile(cur_profile, self.devices):
+            QMessageBox.information(self, "Perfil Guardado", f"✅ Perfil '{cur_profile}' guardado correctamente.")
+        else:
+            QMessageBox.warning(self, "Perfil", f"No se pudo guardar el perfil '{cur_profile}'.")
 
     def _on_copy_udev_cmd(self):
         clip = QApplication.clipboard()
         cmd = "sudo cp scripts/99-omnirgb.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules && sudo udevadm trigger"
         clip.setText(cmd)
         QMessageBox.information(self, "Comando Copiado", f"Comando copiado al portapapeles:\n\n{cmd}")
+
+    def closeEvent(self, event):
+        self.keyboard_panel.engine.shutdown()
+        super().closeEvent(event)
 
     def _poll_battery(self):
         for dev in self.devices:

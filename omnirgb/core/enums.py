@@ -107,6 +107,12 @@ class KeyboardZone(Enum):
 
 @dataclass
 class KeyGroup:
+    """
+    A layer of keys with its own, fully independent lighting settings.
+
+    The base group (is_base=True, id "base_group") covers every key that does
+    not belong to a custom group. Custom groups always have priority over it.
+    """
     id: str
     name: str
     color: RGBColor
@@ -115,14 +121,18 @@ class KeyGroup:
     brightness: int = 100
     speed: int = 50
     is_base: bool = False
+    color_mode: ColorMode = ColorMode.SINGLE
+    secondary_color: RGBColor = field(default_factory=lambda: RGBColor(255, 0, 85))
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "id": self.id,
             "name": self.name,
             "color": self.color.to_hex(),
+            "secondary_color": self.secondary_color.to_hex(),
             "keys": list(self.keys),
             "effect": self.effect.value,
+            "color_mode": self.color_mode.value,
             "brightness": self.brightness,
             "speed": self.speed,
             "is_base": self.is_base
@@ -132,11 +142,17 @@ class KeyGroup:
     def from_dict(cls, data: Dict[str, Any]) -> "KeyGroup":
         color_val = data.get("color", "#00FF00")
         color = RGBColor.from_hex(color_val) if isinstance(color_val, str) else RGBColor(0, 255, 0)
+        sec_val = data.get("secondary_color", "#FF0055")
+        secondary = RGBColor.from_hex(sec_val) if isinstance(sec_val, str) else RGBColor(255, 0, 85)
         effect_val = data.get("effect", LightingMode.STATIC.value)
         try:
             effect = LightingMode(effect_val)
         except ValueError:
             effect = LightingMode.STATIC
+        try:
+            color_mode = ColorMode(data.get("color_mode", ColorMode.SINGLE.value))
+        except ValueError:
+            color_mode = ColorMode.SINGLE
 
         return cls(
             id=str(data.get("id", "")),
@@ -146,7 +162,9 @@ class KeyGroup:
             effect=effect,
             brightness=int(data.get("brightness", 100)),
             speed=int(data.get("speed", 50)),
-            is_base=bool(data.get("is_base", False))
+            is_base=bool(data.get("is_base", False)),
+            color_mode=color_mode,
+            secondary_color=secondary,
         )
 
 @dataclass

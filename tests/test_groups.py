@@ -5,6 +5,8 @@ and the priority rule (group color takes priority over general keyboard color).
 """
 
 import unittest
+
+import _isolate  # noqa: F401
 from omnirgb.core.enums import RGBColor, KeyGroup, LightingMode
 from omnirgb.core.device import KeyboardDevice
 from omnirgb.core.profile import ProfileManager

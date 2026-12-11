@@ -6,7 +6,7 @@ Handles persistent profiles for keyboards and mice (Gaming, Typing, Eco, Custom)
 import os
 import json
 from typing import Dict, Any, List, Optional
-from omnirgb.core.enums import LightingMode, RGBColor, KeyboardZone, KeyGroup
+from omnirgb.core.enums import LightingMode, ColorMode, RGBColor, KeyboardZone, KeyGroup
 from omnirgb.core.device import BaseDevice, KeyboardDevice, MouseDevice
 
 DEFAULT_PROFILES_DIR = os.path.expanduser("~/.config/omnirgb/profiles")
@@ -164,47 +164,54 @@ class ProfileManager:
         except Exception:
             pass
 
-    def load_active_profile_to_devices(self, devices: List[BaseDevice]):
+    def load_active_profile_to_devices(self, devices: List[BaseDevice], push_to_hardware: bool = True):
         active_name = self.get_active_profile_name()
         data = self.load_profile(active_name)
         if data:
-            self.apply_profile_to_devices(data, devices)
+            self.apply_profile_to_devices(data, devices, push_to_hardware)
+
+    @staticmethod
+    def device_profile_key(device: BaseDevice) -> Optional[str]:
+        for key in ("royuan", "evision", "logitech"):
+            if key in device.device_id:
+                return key
+        return None
+
+    @staticmethod
+    def serialize_device(device: BaseDevice) -> Dict[str, Any]:
+        """Snapshot of every persisted setting of a device."""
+        dev_data: Dict[str, Any] = {
+            "lighting_mode": device.lighting_mode.value,
+            "primary_color": device.primary_color.to_hex(),
+            "secondary_color": device.secondary_color.to_hex(),
+            "color_mode": device.color_mode.value,
+            "brightness": device.brightness,
+            "speed": device.speed,
+        }
+        if isinstance(device, KeyboardDevice):
+            dev_data["groups"] = {gid: g.to_dict() for gid, g in device.groups.items()}
+            dev_data["zone_colors"] = {z.value: c.to_hex() for z, c in device.zone_colors.items()}
+            dev_data["layout"] = device.layout_id
+            dev_data["stream_enabled"] = device.stream_enabled
+        elif isinstance(device, MouseDevice):
+            dev_data["dpi"] = device.current_dpi
+            dev_data["polling_rate"] = device.polling_rate
+        return dev_data
+
+    def save_devices_to_profile(self, name: str, devices: List[BaseDevice],
+                                description: str = "Perfil personalizado por usuario") -> bool:
+        prof_data = self.load_profile(name) or {"name": name, "description": description, "devices": {}}
+        prof_data.setdefault("devices", {})
+        for dev in devices:
+            key = self.device_profile_key(dev)
+            if key:
+                prof_data["devices"][key] = self.serialize_device(dev)
+        return self.save_profile(name, prof_data)
 
     def save_device_state(self, device: BaseDevice):
         """Save a device's current state into the active profile."""
-        active_name = self.get_active_profile_name()
-        prof_data = self.load_profile(active_name) or {
-            "name": active_name,
-            "description": "Perfil activo del sistema",
-            "devices": {}
-        }
-        if "devices" not in prof_data:
-            prof_data["devices"] = {}
-
-        key = None
-        if "royuan" in device.device_id:
-            key = "royuan"
-        elif "evision" in device.device_id:
-            key = "evision"
-        elif "logitech" in device.device_id:
-            key = "logitech"
-
-        if key:
-            dev_data = {
-                "lighting_mode": device.lighting_mode.value,
-                "primary_color": device.primary_color.to_hex(),
-                "brightness": device.brightness,
-                "speed": device.speed
-            }
-            if isinstance(device, KeyboardDevice):
-                dev_data["groups"] = {
-                    gid: g.to_dict() for gid, g in device.groups.items()
-                }
-                dev_data["zone_colors"] = {
-                    z.value: c.to_hex() for z, c in device.zone_colors.items()
-                }
-            prof_data["devices"][key] = dev_data
-            self.save_profile(active_name, prof_data)
+        self.save_devices_to_profile(self.get_active_profile_name(), [device],
+                                     description="Perfil activo del sistema")
 
     def load_profile(self, name: str) -> Optional[Dict[str, Any]]:
         """Load profile by name."""
@@ -227,21 +234,44 @@ class ProfileManager:
         except Exception:
             return False
 
-    def apply_profile_to_devices(self, profile_data: Dict[str, Any], devices: List[BaseDevice]):
+    def apply_profile_to_devices(self, profile_data: Dict[str, Any], devices: List[BaseDevice],
+                                 push_to_hardware: bool = True):
         """Apply profile settings to currently connected devices."""
         dev_configs = profile_data.get("devices", {})
 
         for dev in devices:
-            key = None
-            if "royuan" in dev.device_id:
-                key = "royuan"
-            elif "evision" in dev.device_id:
-                key = "evision"
-            elif "logitech" in dev.device_id:
-                key = "logitech"
+            key = self.device_profile_key(dev)
+            if not key or key not in dev_configs:
+                continue
+            cfg = dev_configs[key]
 
-            if key and key in dev_configs:
-                cfg = dev_configs[key]
+            # Keyboards: restore groups FIRST. The base group stores the
+            # whole-keyboard settings, so restoring it after the flat fields
+            # would silently overwrite them (old bug).
+            has_saved_base = False
+            if isinstance(dev, KeyboardDevice):
+                if "groups" in cfg:
+                    dev.groups.clear()
+                    for g_data in cfg["groups"].values():
+                        grp = KeyGroup.from_dict(g_data)
+                        if grp.is_base:
+                            grp.id = KeyboardDevice.BASE_GROUP_ID
+                            has_saved_base = True
+                        dev.groups[grp.id] = grp
+                if "zone_colors" in cfg:
+                    for z_name, z_hex in cfg["zone_colors"].items():
+                        try:
+                            dev.zone_colors[KeyboardZone(z_name)] = RGBColor.from_hex(z_hex)
+                        except ValueError:
+                            pass
+                if cfg.get("layout"):
+                    dev.layout_name = cfg["layout"]   # accepts legacy "full"/"compact"
+                if "stream_enabled" in cfg:
+                    dev.stream_enabled = bool(cfg["stream_enabled"])
+
+            # Flat fields: authoritative for mice and for legacy keyboard
+            # profiles that have no saved base group.
+            if not has_saved_base:
                 if "lighting_mode" in cfg:
                     try:
                         dev.lighting_mode = LightingMode(cfg["lighting_mode"])
@@ -249,32 +279,24 @@ class ProfileManager:
                         pass
                 if "primary_color" in cfg:
                     dev.primary_color = RGBColor.from_hex(cfg["primary_color"])
+                if "secondary_color" in cfg:
+                    dev.secondary_color = RGBColor.from_hex(cfg["secondary_color"])
+                if "color_mode" in cfg:
+                    try:
+                        dev.color_mode = ColorMode(cfg["color_mode"])
+                    except ValueError:
+                        pass
                 if "brightness" in cfg:
                     dev.brightness = cfg["brightness"]
                 if "speed" in cfg:
                     dev.speed = cfg["speed"]
 
-                # Keyboard sector colors & groups
-                if isinstance(dev, KeyboardDevice):
-                    if "groups" in cfg:
-                        dev.groups.clear()
-                        for gid, g_data in cfg["groups"].items():
-                            grp = KeyGroup.from_dict(g_data)
-                            dev.groups[grp.id] = grp
-                    if "zone_colors" in cfg:
-                        for z_name, z_hex in cfg["zone_colors"].items():
-                            try:
-                                zone = KeyboardZone(z_name)
-                                dev.zone_colors[zone] = RGBColor.from_hex(z_hex)
-                            except ValueError:
-                                pass
+            # Mouse DPI & Polling Rate
+            if isinstance(dev, MouseDevice):
+                if "dpi" in cfg:
+                    dev.set_dpi(cfg["dpi"])
+                if "polling_rate" in cfg:
+                    dev.set_polling_rate(cfg["polling_rate"])
 
-                # Mouse DPI & Polling Rate
-                if isinstance(dev, MouseDevice):
-                    if "dpi" in cfg:
-                        dev.set_dpi(cfg["dpi"])
-                    if "polling_rate" in cfg:
-                        dev.set_polling_rate(cfg["polling_rate"])
-
-                # Apply to hardware
+            if push_to_hardware:
                 dev.apply_lighting()

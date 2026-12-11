@@ -4,6 +4,8 @@ Verifies packet construction, checksum algorithms, and device detection.
 """
 
 import unittest
+
+import _isolate  # noqa: F401
 from omnirgb.core.enums import LightingMode, RGBColor, KeyboardZone, ColorMode
 from omnirgb.drivers.royuan import RoyuanKeyboardDriver
 from omnirgb.drivers.evision import EvisionKeyboardDriver
@@ -111,7 +113,7 @@ class TestNewLightingAndPresets(unittest.TestCase):
         from omnirgb.drivers.evision import EVISION_MODES
 
         self.assertIn(LightingMode.DIGITAL_RAIN, ROYUAN_MODES)
-        self.assertEqual(ROYUAN_MODES[LightingMode.DIGITAL_RAIN], 11)
+        self.assertEqual(ROYUAN_MODES[LightingMode.DIGITAL_RAIN], 17)  # Snowfall
 
         self.assertIn(LightingMode.DIGITAL_RAIN, EVISION_MODES)
         self.assertEqual(EVISION_MODES[LightingMode.DIGITAL_RAIN], 15)
@@ -196,7 +198,7 @@ class TestNewLightingAndPresets(unittest.TestCase):
         royuan = RoyuanKeyboardDriver(device_id="test_royuan")
         royuan.lighting_mode = LightingMode.DIGITAL_RAIN
         royuan.speed = 10
-        self.assertEqual(ROYUAN_MODES[LightingMode.DIGITAL_RAIN], 11)
+        self.assertEqual(ROYUAN_MODES[LightingMode.DIGITAL_RAIN], 17)  # Snowfall
 
     def test_sound_reactive_mode_mapped_to_solid_on_both_drivers(self):
         from omnirgb.drivers.evision import EvisionKeyboardDriver, EVISION_MODES

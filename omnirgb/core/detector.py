@@ -13,6 +13,7 @@ from omnirgb.drivers.royuan import RoyuanKeyboardDriver
 from omnirgb.drivers.evision import EvisionKeyboardDriver
 from omnirgb.drivers.logitech import LogitechMouseDriver
 from omnirgb.drivers.generic_hid import GenericHIDKeyboard, GenericHIDMouse
+from omnirgb.core.hidio import parse_report_descriptor, find_vendor_report
 
 # Ignore known non-keyboard/non-mouse hardware
 BLACKLIST_KEYWORDS = [
@@ -89,10 +90,13 @@ class PeripheralDetector:
                         pass
 
             usages = []
+            reports = []
             if os.path.exists(rdesc_path):
                 try:
                     with open(rdesc_path, "rb") as rf:
-                        usages = parse_report_descriptor_usages(rf.read())
+                        raw_desc = rf.read()
+                    usages = parse_report_descriptor_usages(raw_desc)
+                    reports = parse_report_descriptor(raw_desc)
                 except Exception:
                     pass
 
@@ -102,17 +106,20 @@ class PeripheralDetector:
                 "vid": vid,
                 "pid": pid,
                 "driver": driver,
-                "usages": usages
+                "usages": usages,
+                "control": find_vendor_report(reports),
             })
 
         # 2. Match and instantiate drivers
         # ROYUAN Keyboards (VID 0x3151)
         royuan_nodes = [c for c in hidraw_candidates if c["vid"] == 0x3151]
         if royuan_nodes:
-            # Prefer node with Usage Page 0xFFFF (vendor collection)
+            # Control interface = vendor page with a 64-byte FEATURE report.
+            # (Another interface also uses page 0xFFFF, but only for input.)
             ctrl_node = None
             for cand in royuan_nodes:
-                if any(u[0] == 0xFFFF for u in cand["usages"]):
+                ctl = cand["control"]
+                if ctl and ctl.kind == "feature":
                     ctrl_node = cand["node"]
                     break
             if not ctrl_node:
@@ -133,10 +140,11 @@ class PeripheralDetector:
         # Evision / Redragon Keyboards (VID 0x320F) - Redragon K585 DITI 42-Key Gaming Keypad
         evision_nodes = [c for c in hidraw_candidates if c["vid"] == 0x320F]
         if evision_nodes:
-            # Prefer node with Usage Page 0xFF1C
+            # Control interface = vendor page 0xFF1C with Output report ID 4
             ctrl_node = None
             for cand in evision_nodes:
-                if any(u[0] == 0xFF1C for u in cand["usages"]):
+                ctl = cand["control"]
+                if ctl and ctl.usage_page == 0xFF1C:
                     ctrl_node = cand["node"]
                     break
             if not ctrl_node:
