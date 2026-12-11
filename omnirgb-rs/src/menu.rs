@@ -3,7 +3,8 @@
 use crate::{call, describe, get_state, map_cmd, set_state};
 use omnirgb::color::Rgb;
 use omnirgb::layout;
-use omnirgb::model::{ColorMode, Effect, KeyGroup};
+use omnirgb::model::{ColorMode, Effect, KeyGroup, Storage};
+use serde_json::Value;
 use serde_json::json;
 use std::io::{self, Write};
 
@@ -83,6 +84,45 @@ fn choose_keyboard() -> Option<String> {
     }
 }
 
+fn info(kb: &str) -> Value {
+    let r = call(json!({ "cmd": "list" }));
+    r["keyboards"].as_array().and_then(|v| v.iter().find(|k| k["info"]["id"] == kb)).cloned().unwrap_or_default()
+}
+
+fn ask_storage(kb: &str) {
+    let k = info(kb);
+    let pc = k["pc_available"] == true;
+    println!("\n¿Dónde quieres que corra la iluminación?");
+    println!("  1 Automático   (recomendado: el programa elige lo mejor para este teclado)");
+    println!("  2 En el teclado: se queda guardado aunque cierres OmniRGB o lo uses en otra PC.");
+    println!("                   Las animaciones de los grupos de teclas se ven fijas.");
+    if pc {
+        println!("  3 En la PC (RAM): todo animado, pero necesita OmniRGB abierto.");
+        println!("                   Al cerrarlo se guarda en el teclado una versión fija.");
+    } else {
+        println!("  (En la PC no se puede: este teclado guarda todo en su memoria.)");
+    }
+    let Some(v) = ask(">") else { return };
+    let choice = match v.as_str() {
+        "1" => Storage::Auto,
+        "2" => Storage::Keyboard,
+        "3" if pc => Storage::Pc,
+        other => match Storage::parse(other) {
+            Some(Storage::Pc) if !pc => return println!("Este teclado no puede correr en la PC."),
+            Some(s) => s,
+            None => return,
+        },
+    };
+    edit_state(kb, |st| st.storage = choice);
+    println!("{}", info(kb)["runs_on_note"].as_str().unwrap_or(""));
+}
+
+fn edit_state(kb: &str, change: impl FnOnce(&mut omnirgb::model::LightingState)) {
+    let (_, mut st) = get_state(kb);
+    change(&mut st);
+    set_state(kb, &st);
+}
+
 fn edit(kb: &str, change: impl FnOnce(&mut KeyGroup)) {
     let (_, mut st) = get_state(kb);
     change(st.base_mut());
@@ -100,9 +140,14 @@ pub fn run() {
                 let keys: Vec<String> = g.keys.iter().map(|k| layout::label(k)).collect();
                 println!("  grupo {}  [{}]", describe(g), keys.join(" "));
             }
+            let k_info = info(&id);
+            let place = if k_info["runs_on"] == "pc" { "EN LA PC (RAM)" } else { "EN EL TECLADO" };
+            println!("  ▶ Corre {place} · preferencia: {}", st.storage.label());
+            println!("    {}", k_info["runs_on_note"].as_str().unwrap_or(""));
             println!("  1 Efecto     2 Color      3 Velocidad   4 Brillo");
             println!("  5 Colorear unas teclas    6 Quitar un grupo de teclas");
             println!("  7 Mapear teclas (si se enciende la que no es)   8 Deshacer el mapeo");
+            println!("  A Dónde corre: en el teclado o en la PC");
         }
         println!("  9 Cambiar de teclado      R Buscar teclados     0 Salir");
         let Some(op) = ask(">") else { return };
@@ -166,14 +211,16 @@ pub fn run() {
                 }
             }
             ("7", Some(k)) => {
-                let Some(v) = ask(&format!("Velocidad: {}. Enter = normal:", map_cmd::SPEEDS)) else { return };
-                if map_cmd::parse_speed(&v).is_none() {
+                println!("\n¿Qué tan rápido vas a pulsar? Es el tiempo que espero antes de pasar a lo siguiente.");
+                println!("  1 Con calma (8 s)   2 Normal (4 s)   3 Rápido (2 s)   o escribe los segundos");
+                let Some(v) = ask("Enter = normal:") else { return };
+                let Some(wait) = map_cmd::speed_choice(&v) else {
                     println!("No entendí la velocidad.");
                     continue;
-                }
-                let speed = if v.is_empty() { "normal".into() } else { v };
-                map_cmd::run(&["map".into(), k, "--speed".into(), speed]);
+                };
+                map_cmd::run(&["map".into(), k, "--speed".into(), format!("{}", wait.as_secs_f32())]);
             }
+            ("a", Some(k)) => ask_storage(&k),
             ("8", Some(k)) => map_cmd::run(&["map".into(), k, "--reset".into()]),
             _ => {}
         }

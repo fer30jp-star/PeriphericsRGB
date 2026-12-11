@@ -48,6 +48,7 @@ pub fn load_state(name: &str, key: &str, default_layout: &str) -> Option<Lightin
     };
     let mut st = LightingState::new(&layout_id);
     st.stream_enabled = cfg["stream_enabled"].as_bool().unwrap_or(false);
+    st.storage = serde_json::from_value(cfg["storage"].clone()).unwrap_or_default();
     let mut has_base = false;
     if let Some(groups) = cfg["groups"].as_object() {
         st.groups.clear();
@@ -108,6 +109,7 @@ pub fn save_states(name: &str, states: &[(&str, &LightingState)]) -> io::Result<
         e.insert("groups".into(), Value::Object(groups));
         e.insert("layout".into(), json!(st.layout));
         e.insert("stream_enabled".into(), json!(st.stream_enabled));
+        e.insert("storage".into(), serde_json::to_value(st.storage).unwrap());
     }
     std::fs::create_dir_all(paths::profiles_dir())?;
     let tmp = paths::profiles_dir().join(format!(".{name}.json.tmp"));

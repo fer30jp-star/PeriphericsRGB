@@ -21,6 +21,8 @@ pub trait Host {
     /// Show one frame; returns once it is visible.
     fn show(&mut self, leds: &[Rgb]) -> Result<(), String>;
     fn say(&mut self, msg: &str);
+    /// A key was counted in the color round (live feedback).
+    fn pressed(&mut self, _key: &str) {}
 }
 
 /// Base-4 digits of slot+1, plus a check digit. 0 = dark, 1..3 = a color.
@@ -55,11 +57,11 @@ fn drain(p: &mut dyn Presses) -> bool {
     }
 }
 
-/// Ok(None) = cancelled.
-pub fn one_by_one(h: &mut dyn Host, p: &mut dyn Presses, range: std::ops::RangeInclusive<usize>, slots: usize, wait: Duration) -> Result<Option<Map>, String> {
+/// Ok(None) = cancelled. `lights`: LED indexes to try, in order.
+pub fn one_by_one(h: &mut dyn Host, p: &mut dyn Presses, lights: &[usize], slots: usize, wait: Duration) -> Result<Option<Map>, String> {
     let mut map = Map::new();
-    let total = range.clone().count();
-    for (n, idx) in range.enumerate() {
+    let total = lights.len();
+    for (n, &idx) in lights.iter().enumerate() {
         let mut leds = vec![Rgb::BLACK; slots];
         if idx < slots {
             leds[idx] = Rgb::WHITE;
@@ -107,13 +109,14 @@ pub fn by_colors(h: &mut dyn Host, p: &mut dyn Presses, slots: usize, wait: Dura
                     Event::Abort => return Ok(None),
                     Event::Timeout => break,
                     Event::Key(k) => {
+                        h.pressed(&k);
                         seen.entry(k).or_insert_with(|| vec![0; rounds])[r] = i as u8 + 1;
                         count += 1;
                         left = wait;
                     }
                 }
             }
-            h.say(&format!("    {count} pulsadas"));
+            h.say(&format!("\n    {count} pulsadas"));
         }
     }
     let mut owners: HashMap<usize, Vec<String>> = HashMap::new();
@@ -239,7 +242,8 @@ mod tests {
     #[test]
     fn one_by_one_and_merge() {
         let (mut h, mut p) = world(None);
-        let m = one_by_one(&mut h, &mut p, 0..=127, 128, Duration::from_secs(1)).unwrap().unwrap();
+        let all: Vec<usize> = (0..128).collect();
+        let m = one_by_one(&mut h, &mut p, &all, 128, Duration::from_secs(1)).unwrap().unwrap();
         assert_eq!(m.len(), 4);
         let old = Map::from([("KEY_Z".into(), 52), ("KEY_A".into(), 9), ("KEY_Y".into(), 3)]);
         let x = merge(&old, &m);

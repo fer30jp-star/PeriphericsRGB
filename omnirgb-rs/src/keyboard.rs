@@ -5,7 +5,7 @@ use crate::color::Rgb;
 use crate::drivers::load_calibration;
 use crate::effects::{frame_is_animated, render_frame, Frame};
 use crate::layout::{self, Layout};
-use crate::model::{Effect, LightingState};
+use crate::model::{Effect, LightingState, Storage};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -79,21 +79,63 @@ impl Keyboard {
         m
     }
 
+    /// The keyboard can show per-key colors live from its RAM (nothing is written to
+    /// its memory). Only then "en la PC" is possible.
+    pub fn pc_available(&self) -> bool {
+        self.info.caps.always_streams
+    }
+
     pub fn strategy(&self) -> Strategy {
+        let pref = self.state.storage;
+        let live = self.pc_available() && self.info.caps.max_stream_fps > 0;
         if !self.state.has_active_groups() {
             // Firmware shows these wrong or dark (seen on camera on a K585), so boards
-            // with live RAM colors get them rendered by the host.
+            // with live RAM colors get them rendered by the host unless told otherwise.
             let e = self.state.base().effect;
             let broken = matches!(e, Effect::Meteor | Effect::Accumulate | Effect::Visor
                 | Effect::BothWays | Effect::Surmount | Effect::TrialLight);
-            if broken && self.info.caps.always_streams { Strategy::Stream } else { Strategy::Native }
-        } else if self.info.caps.always_streams
-            || (self.state.stream_enabled && self.info.caps.max_stream_fps > 0 && frame_is_animated(&self.state))
-        {
-            Strategy::Stream
+            match pref {
+                Storage::Pc if live => Strategy::Stream,
+                Storage::Auto if broken && live => Strategy::Stream,
+                _ => Strategy::Native,
+            }
         } else {
-            Strategy::Snapshot
+            match pref {
+                Storage::Keyboard => Strategy::Snapshot,
+                Storage::Pc if live => Strategy::Stream,
+                _ if self.info.caps.always_streams => Strategy::Stream,
+                _ if self.state.stream_enabled && self.info.caps.max_stream_fps > 0 && frame_is_animated(&self.state) => Strategy::Stream,
+                _ => Strategy::Snapshot,
+            }
         }
+    }
+
+    /// "teclado" or "pc": where the lighting lives right now.
+    pub fn runs_on(&self) -> &'static str {
+        if self.strategy() == Strategy::Stream { "pc" } else { "teclado" }
+    }
+
+    /// Plain words for the user: where it runs, what that means, and caveats.
+    pub fn runs_on_note(&self) -> String {
+        let mut s = if self.runs_on() == "pc" {
+            "Corre EN LA PC (RAM del teclado): necesita OmniRGB abierto. Si lo cierras, \
+             se guarda en el teclado una versión fija."
+                .to_string()
+        } else {
+            "Corre EN EL TECLADO: queda guardado aunque cierres OmniRGB o lo conectes a otra PC.".to_string()
+        };
+        if self.runs_on() == "teclado" && self.strategy() == Strategy::Snapshot {
+            if !self.pc_available() {
+                s.push_str(" Los colores por tecla se graban en su memoria: cada cambio tarda unos segundos.");
+            }
+            if frame_is_animated(&self.state) {
+                s.push_str(" Las animaciones de los grupos se ven fijas.");
+            }
+        }
+        if self.state.storage == Storage::Pc && !self.pc_available() {
+            s.push_str(" (Pediste «en la PC», pero este teclado no puede: todo va a su memoria.)");
+        }
+        s
     }
 
     pub fn render(&self, t: f32, audio: f32, snapshot: bool) -> Frame {
@@ -148,6 +190,18 @@ mod tests {
         assert_eq!(r.strategy(), Strategy::Native);
         r.state.base_mut().effect = Effect::Visor;
         assert_eq!(r.strategy(), Strategy::Stream);
+        assert_eq!(r.runs_on(), "pc");
+        r.state.storage = Storage::Keyboard;
+        assert_eq!(r.strategy(), Strategy::Native);
+        let g = r.state.create_group("WASD", Rgb::new(0, 255, 0));
+        r.state.add_key(g, "KEY_W");
+        assert_eq!((r.strategy(), r.runs_on()), (Strategy::Snapshot, "teclado"));
+        r.state.storage = Storage::Pc;
+        assert_eq!(r.strategy(), Strategy::Stream);
+        // A flash-only board cannot run on the PC, whatever the user asked.
+        k.state.storage = Storage::Pc;
+        assert_eq!(k.strategy(), Strategy::Snapshot);
+        assert!(k.runs_on_note().contains("no puede"));
     }
 
     #[test]

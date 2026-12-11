@@ -1,7 +1,7 @@
 //! omnirgb: command line client for omnirgbd.
 
 use omnirgb::color::Rgb;
-use omnirgb::model::{ColorMode, Effect, KeyGroup, LightingState};
+use omnirgb::model::{ColorMode, Effect, KeyGroup, LightingState, Storage};
 use omnirgb::{detect, drivers, hid, ipc, layout};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, IsTerminal, Write};
@@ -18,6 +18,7 @@ const HELP: &str = "omnirgb — control de iluminación RGB
                                                  mapeador: se enciende, lo pulsas y lo guarda
                                                  V: lenta, normal, rapida, o segundos de espera
   omnirgb map <kb> --reset                       vuelve al mapa de fábrica
+  omnirgb storage <kb> auto|teclado|pc            dónde corre: guardado en el teclado o en vivo desde la PC
   omnirgb start | stop                           arranca o detiene el servicio
   omnirgb scan                                   teclados detectados (sin servicio)
   omnirgb status                                 estado de cada teclado
@@ -201,6 +202,7 @@ fn main() {
             for k in call(json!({ "cmd": "list" }))["keyboards"].as_array().cloned().unwrap_or_default() {
                 println!("⌨️  {} ({})  {}", k["info"]["name"].as_str().unwrap_or(""), k["info"]["id"].as_str().unwrap_or(""), k["info"]["node"].as_str().unwrap_or(""));
                 println!("    layout {} · salida {} · {}", k["layout"], k["strategy"], k["info"]["caps"]["note"].as_str().unwrap_or(""));
+                println!("    ▶ {}", k["runs_on_note"].as_str().unwrap_or(""));
                 if let Some(e) = k["error"].as_str() {
                     println!("    ⚠️  último error: {e}");
                 }
@@ -219,6 +221,18 @@ fn main() {
             apply_opts(st.base_mut(), &args);
             set_state(a(1), &st);
             println!("✅ {}", describe(st.base()));
+        }
+        "storage" => {
+            let (id, mut st) = get_state(a(1));
+            if a(2).is_empty() {
+                println!("preferencia: {}", st.storage.label());
+            } else {
+                st.storage = Storage::parse(a(2)).unwrap_or_else(|| die("usa: auto, teclado o pc"));
+                set_state(&id, &st);
+            }
+            let list = call(json!({ "cmd": "list" }));
+            let k = list["keyboards"].as_array().and_then(|v| v.iter().find(|k| k["info"]["id"] == id.as_str()).cloned()).unwrap_or_default();
+            println!("▶ {}", k["runs_on_note"].as_str().unwrap_or(""));
         }
         "effects" => {
             for e in Effect::ALL {
@@ -351,5 +365,17 @@ mod tests {
         assert_eq!(menu::parse_color("Rojo"), Some(Rgb::new(255, 0, 0)));
         assert_eq!(menu::parse_color("#ff8800"), Some(Rgb::new(255, 136, 0)));
         assert_eq!(menu::parse_color("ñandú"), None);
+        assert_eq!(map_cmd::speed_choice("1"), Some(Duration::from_secs(8)));
+        assert_eq!(map_cmd::speed_choice(""), Some(Duration::from_secs(4)));
+    }
+
+    #[test]
+    fn every_layout_draws() {
+        for l in layout::all() {
+            let mapped = l.keys.iter().step_by(2).map(|k| k.id.clone()).collect();
+            let doubtful = l.keys.iter().skip(1).step_by(7).map(|k| k.id.clone()).collect();
+            println!("{}", l.id);
+            map_cmd::draw(&l, &mapped, &doubtful);
+        }
     }
 }

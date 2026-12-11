@@ -156,6 +156,38 @@ impl KeyGroup {
 
 pub const BASE_ID: &str = "base_group";
 
+/// Where the user wants the lighting to live.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Storage {
+    /// The program picks: live from the PC only where the keyboard needs it.
+    #[default]
+    Auto,
+    /// Saved in the keyboard: stays without the program, even on another PC.
+    Keyboard,
+    /// Live from the PC (keyboard RAM): needs the program running.
+    Pc,
+}
+
+impl Storage {
+    pub fn parse(s: &str) -> Option<Storage> {
+        match s.trim().to_lowercase().as_str() {
+            "auto" | "automatico" | "automático" | "a" => Some(Storage::Auto),
+            "teclado" | "keyboard" | "t" => Some(Storage::Keyboard),
+            "pc" | "ram" | "p" => Some(Storage::Pc),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Storage::Auto => "automático",
+            Storage::Keyboard => "en el teclado",
+            Storage::Pc => "en la PC (RAM)",
+        }
+    }
+}
+
 /// Everything that decides what a keyboard shows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LightingState {
@@ -164,11 +196,13 @@ pub struct LightingState {
     pub layout: String,
     #[serde(default)]
     pub stream_enabled: bool,
+    #[serde(default)]
+    pub storage: Storage,
 }
 
 impl LightingState {
     pub fn new(layout: &str) -> Self {
-        LightingState { groups: vec![KeyGroup::base()], layout: layout.into(), stream_enabled: false }
+        LightingState { groups: vec![KeyGroup::base()], layout: layout.into(), stream_enabled: false, storage: Storage::Auto }
     }
 
     /// Keeps the invariant: exactly one base group, at index 0.
@@ -306,7 +340,7 @@ mod tests {
 
     #[test]
     fn normalize_puts_one_base_first() {
-        let mut s = LightingState { groups: vec![], layout: "x".into(), stream_enabled: false };
+        let mut s = LightingState { groups: vec![], layout: "x".into(), stream_enabled: false, storage: Storage::Auto };
         let mut g = KeyGroup::base();
         g.id = "g1".into();
         g.is_base = false;

@@ -62,6 +62,8 @@ pub fn handle(req: &Value, engine: &Engine) -> Result<Value, String> {
                     let kb = s.kb.lock().unwrap();
                     json!({
                         "info": kb.info, "layout": kb.state.layout, "strategy": kb.strategy(),
+                        "runs_on": kb.runs_on(), "runs_on_note": kb.runs_on_note(),
+                        "storage": kb.state.storage, "pc_available": kb.pc_available(),
                         "led_slots": kb.led_slots(), "error": *s.last_error.lock().unwrap(),
                     })
                 })

@@ -39,6 +39,10 @@ pub trait Driver: Send {
     fn apply_native(&mut self, base: &KeyGroup) -> io::Result<()>;
     /// Show one per-key frame (dense, indexed by LED).
     fn send_leds(&mut self, leds: &[Rgb]) -> io::Result<()>;
+    /// Save one per-key frame in the keyboard itself (survives without the program).
+    fn store_leds(&mut self, leds: &[Rgb]) -> io::Result<()> {
+        self.send_leds(leds)
+    }
     /// Leave live per-key mode, if any.
     fn end_direct(&mut self) -> io::Result<()> {
         Ok(())

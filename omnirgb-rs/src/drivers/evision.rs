@@ -347,6 +347,10 @@ impl Driver for Evision {
         }
         self.store_custom(leds)
     }
+    fn store_leds(&mut self, leds: &[Rgb]) -> io::Result<()> {
+        self.end_direct()?;
+        self.store_custom(leds)
+    }
     fn end_direct(&mut self) -> io::Result<()> {
         if self.direct_active {
             self.direct_active = false;

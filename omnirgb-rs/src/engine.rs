@@ -23,6 +23,7 @@ const KEEPALIVE: Duration = Duration::from_millis(150);
 enum Job {
     Native(KeyGroup),
     Leds(Vec<Rgb>),
+    Store(Vec<Rgb>),
     Exit(Option<Vec<Rgb>>),
 }
 
@@ -51,6 +52,7 @@ impl Worker {
                 let (result, exit) = match job {
                     Job::Native(base) => (driver.apply_native(&base), false),
                     Job::Leds(leds) => (driver.send_leds(&leds), false),
+                    Job::Store(leds) => (driver.store_leds(&leds), false),
                     Job::Exit(leds) => {
                         let r = match leds {
                             Some(l) => driver.store_on_exit(&l),
@@ -238,7 +240,7 @@ impl Engine {
             *slot.dirty.lock().unwrap() = None;
             match strategy {
                 Strategy::Native => slot.worker.submit(Job::Native(kb.state.base().clone())),
-                Strategy::Snapshot => slot.worker.submit(Job::Leds(kb.frame_to_leds(&kb.render(0.0, 0.0, true)))),
+                Strategy::Snapshot => slot.worker.submit(Job::Store(kb.frame_to_leds(&kb.render(0.0, 0.0, true)))),
                 Strategy::Stream => *slot.last_sent.lock().unwrap() = None,
             }
         }
@@ -319,6 +321,10 @@ mod tests {
             self.log.lock().unwrap().push("leds".into());
             Ok(())
         }
+        fn store_leds(&mut self, _l: &[Rgb]) -> io::Result<()> {
+            self.log.lock().unwrap().push("saved".into());
+            Ok(())
+        }
         fn store_on_exit(&mut self, _l: &[Rgb]) -> io::Result<()> {
             self.log.lock().unwrap().push("store".into());
             Ok(())
@@ -353,7 +359,7 @@ mod tests {
         assert_eq!(a[0], "native Static");
         assert!(a.iter().filter(|x| *x == "leds").count() >= 3, "RAM board streams: {a:?}");
         assert_eq!(a.last().unwrap(), "store");
-        assert_eq!(b.iter().filter(|x| *x == "leds").count(), 1, "flash board written once: {b:?}");
+        assert_eq!(b.iter().filter(|x| *x == "saved").count(), 1, "flash board written once: {b:?}");
         assert!(e.probe(&e.slots[1], 3).is_err());
     }
 

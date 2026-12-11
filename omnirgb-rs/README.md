@@ -27,6 +27,18 @@ fabricante. Para quitarlo: `desinstalar.bat`.
 Abre **OmniRGB** (o escribe `omnirgb`) y sale un menú: efecto, color, velocidad, brillo y colores
 para unas teclas.
 
+## ¿Corre en el teclado o en la PC?
+
+El menú lo dice arriba (`▶ Corre EN EL TECLADO` o `EN LA PC`). Opción **A** para cambiarlo:
+
+- **Automático** (recomendado): el programa elige.
+- **En el teclado**: queda guardado aunque cierres OmniRGB o lo conectes a otra PC. Las animaciones
+  de los grupos de teclas se ven fijas.
+- **En la PC (RAM)**: todo animado, pero necesita OmniRGB abierto; al cerrarlo deja en el teclado una
+  versión fija. Solo en teclados con colores en vivo (`320f`); los `3151` guardan todo en su memoria.
+
+Por comando: `omnirgb storage <kb> auto|teclado|pc`.
+
 ## Mapeador
 
 Sirve si al colorear una tecla se enciende otra. Opción 7 del menú:
@@ -35,7 +47,12 @@ Sirve si al colorear una tecla se enciende otra. Opción 7 del menú:
 - Teclados `3151`: guardan cada imagen en su memoria, así que se pinta todo de **rojo, verde y azul**
   en 5 rondas y pulsas las teclas del color que te pida.
 
-Velocidad: `lenta`, `normal`, `rapida` o los segundos que quieras. `Ctrl+C` cancela sin guardar.
+Antes de empezar explica los pasos y, al final, dibuja el teclado: verde = mapeada, amarillo = dudosa,
+gris = sin mapear. Si quedan dudosas (o luces sin tecla), ofrece otra pasada solo para esas. En los
+`320f` puedes probar el resultado: pulsas una tecla y se enciende su luz.
+
+Velocidad: 1 con calma (8 s), 2 normal (4 s), 3 rápido (2 s) o los segundos que quieras. `Ctrl+C`
+cancela sin guardar.
 
 - Deja la ventana al frente: las teclas también llegan al programa que tengas delante.
 - Teclas como Fn no mandan señal y no se pueden detectar.
