@@ -1,5 +1,7 @@
 # ⚡ OmniRGB — Controlador Universal de Teclados y Ratones (Linux)
 
+> **Versión actual: [`omnirgb-rs/`](omnirgb-rs/)** (Rust, Windows y Linux, con mapeador de teclas). Lo que sigue es la versión Python original, que se conserva como respaldo.
+
 **OmniRGB** es una suite moderna, modular y ligera desarrollada en Python y Qt6 (PySide6) para Linux, diseñada para detectar, gestionar y personalizar la iluminación RGB y las funciones nativas avanzadas de teclados y ratones sin depender de software privativo de Windows (como Logitech G-HUB, Epomaker Driver o Redragon Software).
 
 ---
