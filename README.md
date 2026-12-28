@@ -1,106 +1,119 @@
-# ⚡ OmniRGB — Controlador Universal de Teclados y Ratones (Linux)
+# PeriphericsRGB
 
-> **Versión actual: [`omnirgb-rs/`](omnirgb-rs/)** (Rust, Windows y Linux, con mapeador de teclas). Lo que sigue es la versión Python original, que se conserva como respaldo.
+Luces RGB de teclados desde Linux y Windows (64 bits), sin el programa del fabricante. Un efecto para todo
+el teclado y, encima, **grupos de teclas** con su propio color o efecto. Hecho en Rust.
 
-**OmniRGB** es una suite moderna, modular y ligera desarrollada en Python y Qt6 (PySide6) para Linux, diseñada para detectar, gestionar y personalizar la iluminación RGB y las funciones nativas avanzadas de teclados y ratones sin depender de software privativo de Windows (como Logitech G-HUB, Epomaker Driver o Redragon Software).
+*RGB lighting for keyboards with EVision (`320f`) and ROYUAN (`3151`) chips, on Linux and Windows. The docs
+and the interface are in Spanish.*
 
----
+## ¿Sirve mi teclado?
 
-## 🔍 Análisis de tu Hardware Detectado
+Solo teclados con uno de estos dos chips, conectados **por cable**. No controla ratones.
 
-OmniRGB fue analizado y calibrado específicamente para la configuración de hardware de tu equipo:
+| Chip (USB) | Probado con | Efectos | Grupos de teclas |
+|---|---|---|---|
+| `320f` EVision / Sonix | Redragon K585 | 26 | Cada grupo con su propio efecto, animado |
+| `3151` ROYUAN | 3151:4010, completo | 18 | Sectores de color fijo |
 
-| Dispositivo | Rol asignado | Identificador USB | Endpoint de Control | Protocolo / Características |
-|---|---|---|---|---|
-| **ROYUAN Gaming Keyboard** | *Teclado para Jugar* | `VID: 0x3151` `PID: 0x4010` | `/dev/hidraw10` | 64-byte HID Feature Reports (Usage Page `0xFFFF`, Usage `2`), Checksum Bit8. Soporte para modos estáticos, olas, respiración, arcoíris y matriz personalizada de sectores (modo 13). |
-| **Evision RGB Keyboard** | *Teclado para Escribir* | `VID: 0x320f` `PID: 0x5000` | `/dev/hidraw13` | 64-byte HID Output Reports (Usage Page `0xFF1C`, Usage `0x92`, Report ID `0x04`), Checksum 16-bit LE. Modos nativos de Sonix/Evision, bloques de memoria para personalización por sectores. |
-| **Logitech G502 X LIGHTSPEED** | *Ratón Inalámbrico* | `VID: 0x046d` `PID: 0x409f` | `/dev/hidraw11` | Logitech HID++ 2.0 y telemetría de kernel Linux (`hidpp_battery_0`). Emulación nativa de G-HUB: Batería en tiempo real, selector de etapas de DPI (100–25,600 DPI HERO), polling rate (125/250/500/1000 Hz) y LED de estado. |
+Para saber cuál tienes: `periphericsrgb scan`. Otros modelos con estos chips pueden funcionar, pero no están probados.
+**Si se enciende la tecla equivocada, calíbralo:** [guía de calibración](periphericsrgb-rs/CALIBRAR.md). Los dos teclados de
+la tabla ya vienen calibrados.
 
----
+## Antes de usarlo
 
-## 🚀 Inicio Rápido
+### Dónde vive la luz: en la PC (RAM) o en el teclado
 
-### 1. Otorgar permisos udev (Sin necesidad de ejecutar como root en el futuro)
-Por defecto en Linux, los nodos `/dev/hidraw*` pertenecen a `root:root (0600)`. Para permitir que tu usuario acceda al hardware sin requerir `sudo`:
+Depende del chip, y cambia lo que puedes esperar. El programa siempre te dice cuál es tu caso.
 
-```bash
-cd ~/OmniRGB
-sudo ./scripts/install_udev.sh
-```
+| | `320f`: en vivo, desde la PC | `3151`: guardado en el teclado |
+|---|---|---|
+| Quién dibuja | PeriphericsRGB manda los colores a la RAM del teclado | El propio teclado |
+| Si cierras PeriphericsRGB | **Se para la animación.** Queda una versión fija | Todo sigue igual |
+| En otra PC o en la BIOS | Solo la versión fija | Funciona igual |
+| Al cambiar algo | Se ve al instante | Un sector tarda unos segundos |
+| Grupos | Animados | Un color fijo por sector |
 
-*(Esto instalará `/etc/udev/rules.d/99-omnirgb.rules` con etiquetas `uaccess` para tu sesión de KDE Plasma).*
+**Si tienes un `320f`:**
 
-### 2. Iniciar la Interfaz Gráfica (GUI)
-Puedes abrir la aplicación desde el menú de inicio de KDE Plasma buscando **"OmniRGB"**, o desde la terminal:
+- Los grupos animados y algunos efectos (Meteorito, Visor, Onda senoidal y otros) necesitan el servicio
+  `periphericsrgbd` en marcha. El instalador lo deja arrancando con tu sesión.
+- Gasta poco: medido en Linux con un K585 animado, unos 3 MB de RAM y menos del 1 % de un núcleo.
+- ¿Prefieres que no dependa de la PC? `periphericsrgb storage evision teclado`. A cambio, los grupos se quedan quietos.
 
-```bash
-omnirgb-gui
-# O también:
-omnirgb gui
-```
+**Si tienes un `3151`:**
 
-### 3. Comandos rápidos por Consola (CLI)
+- Cada cambio se graba en su memoria flash, que admite un número limitado de escrituras. Para el uso normal
+  no es problema, pero **no hagas scripts que cambien colores todo el rato**.
+- PeriphericsRGB deja al menos 10 segundos entre imágenes y no vuelve a grabar una igual.
+- Los sectores solo se ven con el efecto **Estático**. Con otro efecto quedan guardados, sin mostrarse.
 
-```bash
-# Ver todos los teclados y ratones conectados y su estado:
-omnirgb scan
+### Otras advertencias
 
-# Consultar el nivel de batería del ratón inalámbrico:
-omnirgb battery
+- **Cierra el programa del fabricante y OpenRGB.** Dos programas mandando luces a la vez dan colores raros y pueden
+  trabar un `3151` hasta que lo reconectes.
+- Es un proyecto hecho con ingeniería inversa, sin relación con Redragon, EVision ni ROYUAN, y **sin garantía**.
+- No toca el firmware, las macros ni la asignación de teclas: solo las luces.
+- **Windows es beta:** todavía no se han probado ahí el Redragon ni la lectura de teclas del mapeador.
+- El efecto de sonido aparece en la lista de los `320f`, pero todavía no reacciona al sonido.
 
-# Establecer color RGB primario (HEX):
-omnirgb set-color --device royuan --color "#00FFC8"
-omnirgb set-color --device evision --color "#FF007F"
+## Instalar
 
-# Cambiar los DPI del ratón:
-omnirgb set-dpi --dpi 1600
+### Linux
 
-# Ver y aplicar perfiles guardados:
-omnirgb profile --list
-omnirgb profile --apply Gaming
-omnirgb profile --apply Typing
-omnirgb profile --apply Cyberpunk
-omnirgb profile --apply Eco_Stealth
-```
-
----
-
-## ✨ Características Principales
-
-### 1. Personalización por Sectores en Teclados
-Permite seleccionar zonas clave del teclado para darles iluminación independiente o combinada:
-- ⚡ **Zona WASD (Gaming)**: Resalta las teclas W, A, S, D y espacio en colores contrastantes.
-- 🎯 **Flechas de Dirección**: Iluminación dedicada para juegos o navegación.
-- 🔤 **Bloque Alfanumérico**: Zona central de escritura.
-- 🛠️ **Fila de Función (F1–F12)**: Acceso rápido visual a atajos.
-- ⌨️ **Modificadores (Shift, Ctrl, Alt, Enter)**: Iluminación perimetral.
-- 🌈 **Todo el Teclado**: Efecto global unificado.
-
-### 2. Emulación Nativa para Ratones (G-HUB Replacement)
-- **Monitoreo de Batería en Vivo**: Lee la capacidad real (`87%`) y estado de carga directo del driver de energía del kernel de Linux.
-- **Selector de Etapas de DPI**: 5 niveles personalizables con botón directo y deslizador con paso de 50 DPI hasta 25,600 DPI.
-- **Tasa de Sondeo (Polling Rate)**: Conmuta entre 1000 Hz (Esports 1ms), 500 Hz (2ms), 250 Hz (4ms) y 125 Hz (Modo ahorro).
-- **Iluminación**: Control de modo estático, respiración, ciclo de espectro o apagado.
-
-### 3. Sistema de Perfiles Inteligentes
-- **Gaming**: WASD en rojo reactivo, ratón a 1000 Hz y 1600 DPI, teclado de juego al 100% de brillo.
-- **Typing**: Teclado de escritura en blanco cálido/ámbar estático suave, ratón en modo balanceado de 500 Hz.
-- **Cyberpunk**: Olas de neón Cyan (`#00F0FF`) y Magenta (`#FF0055`) sincronizadas.
-- **Eco / Stealth**: Todo el RGB apagado para máxima duración de batería del ratón y trabajo discreto.
-- **Creación de Perfiles Propios**: Guarda perfiles con un clic desde la barra superior de la interfaz.
-
-### 4. Efecto Sonido (Audio Reactive) 🔊
-- **Lluvia de RGB según el sonido**: Captura el nivel de audio en tiempo real (RMS) desde el micrófono / línea de entrada.
-- **Movimiento de abajo hacia arriba**: El efecto de sonido ilumina la banda inferior del teclado primero y va subiendo hacia las teclas superiores conforme aumenta el volumen del sonido, con intensidad proporcional al nivel sonoro (efecto relativo).
-- **Color dinámico**: El brillo y el color del RGB se escalan según la energía sonora (suave para susurros, máximo para golpes/claps).
-
----
-
-## 🧪 Pruebas Unitarias
-
-Para ejecutar el banco de pruebas de paquetes HID y lógica de detección:
+Necesitas [Rust](https://rustup.rs) y un compilador de C (en Debian/Ubuntu, `build-essential`).
 
 ```bash
-cd ~/OmniRGB
-PYTHONPATH=. python3 -m unittest tests/test_protocol.py
+git clone https://github.com/fer30jp-star/PeriphericsRGB.git
 ```
+
+```bash
+cd PeriphericsRGB/periphericsrgb-rs && cargo build --release --features gui
+```
+
+```bash
+./paquete/linux/install.sh
+```
+
+No lo ejecutes con `sudo`: él pide tu contraseña una vez, para dar permiso sobre estos teclados (regla udev). Si no detecta el tuyo, desconéctalo y
+vuelve a conectarlo. Para quitarlo: `./paquete/linux/install.sh --uninstall`.
+
+### Paquetes ya compilados
+
+En [Releases](https://github.com/fer30jp-star/PeriphericsRGB/releases) hay paquetes para Windows y Linux. Traen el
+menú de consola, **no la ventana**.
+
+- **Windows:** descomprime el ZIP completo y abre `instalar.bat`. No está firmado, así que Windows puede avisar:
+  *Más información → Ejecutar de todas formas*. Para quitarlo: `desinstalar.bat`.
+- **Linux:** descomprime y ejecuta `./install.sh`. Para quitarlo: `./install.sh --uninstall`.
+
+> Los paquetes `v0.4.0` todavía se llaman OmniRGB y son anteriores a los sectores, la onda senoidal y la ventana. Para tenerlos, compila.
+
+## Usar
+
+**Ventana:** busca *PeriphericsRGB* en el menú de aplicaciones. Eliges efecto y color, y haces clic en las teclas de la
+vista previa para meterlas en un grupo o sector.
+
+**Consola:** escribe `periphericsrgb` y sale un menú. O por comandos:
+
+```bash
+periphericsrgb status
+periphericsrgb effects
+periphericsrgb effect royuan "sine wave" --color 0000FF
+periphericsrgb effect evision meteor --mode multicolor --speed 70
+periphericsrgb group add evision WASD wasd --color FF0000 --effect breathing
+periphericsrgb profile save Juego
+```
+
+`periphericsrgb --help` los lista todos. Tus perfiles se guardan en `~/.config/periphericsrgb` (en Windows, `%APPDATA%\periphericsrgb`).
+
+## Qué hay en este repositorio
+
+- [`periphericsrgb-rs/`](periphericsrgb-rs/): la versión actual, en Rust.
+- [`periphericsrgb-rs/CALIBRAR.md`](periphericsrgb-rs/CALIBRAR.md): cómo calibrar tu teclado y compartir la calibración.
+- [`periphericsrgb-rs/calibraciones/`](periphericsrgb-rs/calibraciones/): las calibraciones publicadas.
+- [`omnirgb/`](omnirgb/): la versión anterior en Python (OmniRGB), solo para Linux. Se conserva como referencia y ya no se
+  mantiene. Tiene funciones para un ratón Logitech que la de Rust no incluye. [Su documentación](omnirgb/README.md).
+
+## Licencia
+
+[GPL-3.0 o posterior](LICENSE).

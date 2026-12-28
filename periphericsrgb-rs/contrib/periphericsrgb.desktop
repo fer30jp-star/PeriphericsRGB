@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=PeriphericsRGB
+Comment=Luces RGB de teclados por tecla y por grupos
+Exec=periphericsrgb-gui
+Icon=input-keyboard
+Categories=Settings;HardwareSettings;
