@@ -60,6 +60,8 @@ impl Drop for QuietTerminal {
     }
 }
 
+const PRINT_SCREEN: u8 = 0x46;
+
 pub struct Watcher {
     rx: Receiver<(u8, bool)>,
     held: [bool; 256],
@@ -136,7 +138,11 @@ impl Presses for Watcher {
             match self.rx.recv_timeout(left.min(Duration::from_millis(200))) {
                 Ok((u, down)) => {
                     let was = std::mem::replace(&mut self.held[u as usize], down);
-                    if !down || was {
+                    // Windows keeps the press of Print Screen for its screenshots and only
+                    // the release gets here. Not for other keys: Enter may still be held
+                    // from starting the assistant.
+                    let only_release = u == PRINT_SCREEN && !down && !was;
+                    if (!down || was) && !only_release {
                         continue; // release or auto-repeat
                     }
                     if u == 0x06 && (self.held[0xE0] || self.held[0xE4]) {
@@ -151,5 +157,31 @@ impl Presses for Watcher {
                 Err(RecvTimeoutError::Disconnected) => return Event::Abort,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pressed(events: &[(u8, bool)]) -> Vec<String> {
+        let (tx, rx) = channel();
+        events.iter().for_each(|e| tx.send(*e).unwrap());
+        let mut w = Watcher { rx, held: [false; 256] };
+        std::iter::from_fn(|| match w.wait(Duration::from_millis(1)) {
+            Event::Key(k) => Some(k),
+            _ => None,
+        })
+        .collect()
+    }
+
+    /// As seen on Windows 11: only the release of Print Screen arrives.
+    #[test]
+    fn print_screen_counts_once() {
+        assert_eq!(pressed(&[(0x46, false)]), ["KEY_PRTSC"]);
+        assert_eq!(pressed(&[(0x46, true), (0x46, true), (0x46, false)]), ["KEY_PRTSC"]);
+        assert_eq!(pressed(&[(0x46, false), (0x46, false)]), ["KEY_PRTSC", "KEY_PRTSC"]);
+        // Enter still held when the assistant started, then a normal key.
+        assert_eq!(pressed(&[(0x28, false), (0x04, true), (0x04, false)]), ["KEY_A"]);
     }
 }

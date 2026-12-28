@@ -1,13 +1,13 @@
 use crate::paths;
 use std::io::{self, BufRead};
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixListener;
+pub use std::os::unix::net::UnixListener as Listener;
 pub use std::os::unix::net::UnixStream as Stream;
 
-pub fn bind() -> io::Result<UnixListener> {
+pub fn bind() -> io::Result<Listener> {
     let path = paths::socket_path();
     let _ = std::fs::remove_file(&path);
-    let listener = UnixListener::bind(&path)?;
+    let listener = Listener::bind(&path)?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     Ok(listener)
 }

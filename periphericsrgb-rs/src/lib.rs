@@ -20,3 +20,6 @@ pub mod mapper;
 pub mod model;
 pub mod paths;
 pub mod profile;
+pub mod service;
+#[cfg(windows)]
+pub mod session;

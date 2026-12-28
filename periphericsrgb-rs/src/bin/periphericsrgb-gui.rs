@@ -5,7 +5,7 @@
 //! hardware itself, so closing it changes nothing on the keyboards.
 
 use periphericsrgb::color::Rgb;
-use periphericsrgb::ipc;
+use periphericsrgb::{ipc, service};
 use periphericsrgb::layout;
 use periphericsrgb::model::{ColorMode, Effect, LightingState, Storage};
 use serde_json::{json, Value};
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 slint::include_modules!();
 
-const EFFECTS: [(Effect, &str); 23] = [
+const EFFECTS: [(Effect, &str); 24] = [
     (Effect::Static, "💡 Estático"),
     (Effect::Breathing, "🌬️ Respiración"),
     (Effect::ColorWave, "🌊 Olas de color"),
@@ -38,6 +38,7 @@ const EFFECTS: [(Effect, &str); 23] = [
     (Effect::Accumulate, "🔋 Acumulación"),
     (Effect::ReactiveRipple, "💧 Reactivo ondas"),
     (Effect::ReactiveLine, "⚡ Reactivo línea"),
+    (Effect::ReactiveKey, "👆 Reactivo tecla"),
     (Effect::SoundReactive, "🔊 Sonido"),
     (Effect::Off, "⛔ Apagado"),
 ];
@@ -177,9 +178,8 @@ impl App {
             }
             Err(e) => {
                 self.connected = false;
-                self.ui().set_status(
-                    format!("⚠️ No hay conexión con periphericsrgbd ({e}). Inícialo con: periphericsrgb start").into(),
-                );
+                let how = if cfg!(windows) { "Cierra esta ventana y vuelve a abrirla" } else { "Inícialo con: periphericsrgb start" };
+                self.ui().set_status(format!("⚠️ No hay conexión con periphericsrgbd ({e}). {how}").into());
                 None
             }
         }
@@ -612,6 +612,10 @@ fn build() -> Result<(AppWindow, Rc<RefCell<App>>), slint::PlatformError> {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    // On Windows nothing else starts it again if it was closed.
+    if cfg!(windows) {
+        service::start();
+    }
     let (ui, app) = build()?;
     let timer = Timer::default();
     {
@@ -631,7 +635,7 @@ fn main() -> Result<(), slint::PlatformError> {
 }
 
 /// Drives the real window with mouse clicks, off screen, against a simulated keyboard.
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use periphericsrgb::drivers::{Driver, Groups};
@@ -738,7 +742,8 @@ mod tests {
             Box::new(Flash { groups: Groups::Static, map: map.clone(), shown: shown2.clone() }),
         ]));
         let e = engine.clone();
-        std::thread::spawn(move || ipc::serve(e));
+        let listener = ipc::bind().unwrap();
+        std::thread::spawn(move || ipc::serve(listener, e));
         let e = engine.clone();
         std::thread::spawn(move || {
             static STOP: AtomicBool = AtomicBool::new(false);
@@ -766,7 +771,13 @@ mod tests {
         }
         assert_eq!(ui.get_groups().row_count(), 1, "one group from the clicks");
         assert_eq!(ui.get_groups().row_data(0).unwrap().count, 5);
-        rig.run(700);
+        // The window asks twice a second, and storing takes less than one.
+        for _ in 0..60 {
+            if ui.get_saving() {
+                break;
+            }
+            rig.run(20);
+        }
         assert!(ui.get_saving(), "says that the keyboard is still storing");
         rig.shot("2-group");
         rig.run(2500);
@@ -778,7 +789,7 @@ mod tests {
         assert_eq!(led("KEY_P"), base);
 
         // This keyboard cannot animate groups: only what can be seen is offered.
-        assert_eq!((ui.get_grp_effects().row_count(), ui.get_effects().row_count()), (2, 23));
+        assert_eq!((ui.get_grp_effects().row_count(), ui.get_effects().row_count()), (2, 24));
         assert!(!ui.get_grp_animated());
         ui.set_grp_mode(3);
         ui.invoke_layer_changed(1);

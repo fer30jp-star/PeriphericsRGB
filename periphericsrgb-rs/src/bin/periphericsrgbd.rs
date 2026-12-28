@@ -25,6 +25,16 @@ fn main() {
     if ipc::STOP.load(Ordering::SeqCst) {
         return;
     }
+    // Before touching any keyboard: on Windows only one service can get past this point.
+    let listener = match ipc::bind() {
+        Ok(l) => l,
+        Err(err) => {
+            eprintln!("periphericsrgbd: {}: {err}", paths::socket_path().display());
+            std::process::exit(1);
+        }
+    };
+    #[cfg(windows)]
+    periphericsrgb::session::watch();
     paths::adopt_old_config();
     let engine = Arc::new(Engine::scan());
     if engine.slots.is_empty() {
@@ -38,15 +48,12 @@ fn main() {
         );
     }
     let e = engine.clone();
-    std::thread::spawn(move || {
-        if let Err(err) = ipc::serve(e) {
-            eprintln!("periphericsrgbd: socket {}: {err}", paths::socket_path().display());
-            ipc::STOP.store(true, Ordering::SeqCst);
-        }
-    });
+    std::thread::spawn(move || ipc::serve(listener, e));
     println!("periphericsrgbd: escuchando en {}", paths::socket_path().display());
     engine.run(&ipc::STOP);
     println!("periphericsrgbd: deteniendo…");
     engine.shutdown();
     let _ = std::fs::remove_file(paths::socket_path());
+    #[cfg(windows)]
+    periphericsrgb::session::FINISHED.store(true, Ordering::SeqCst);
 }
