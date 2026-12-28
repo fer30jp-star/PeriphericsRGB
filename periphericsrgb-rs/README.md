@@ -58,9 +58,20 @@ Depende del chip, y cambia lo que puedes esperar. El programa siempre te dice cu
 
 ## Instalar
 
-### Linux
+### Paquetes ya compilados
 
-Necesitas [Rust](https://rustup.rs) y un compilador de C (en Debian/Ubuntu, `build-essential`).
+En [Releases](https://github.com/fer30jp-star/PeriphericsRGB/releases) hay paquetes para Windows y Linux, con la
+ventana y el menú de consola.
+
+- **Windows:** descomprime el ZIP completo y abre `instalar.bat`. No está firmado, así que Windows puede avisar:
+  *Más información → Ejecutar de todas formas*. Para quitarlo: `desinstalar.bat`.
+- **Linux:** descomprime y ejecuta `./install.sh`. Para quitarlo: `./install.sh --uninstall`. La ventana necesita
+  glibc 2.31 o posterior (Ubuntu 20.04, Debian 11, Fedora 32 o más nuevos).
+
+### Compilar en Linux
+
+Necesitas [Rust](https://rustup.rs), un compilador de C y fontconfig (en Debian/Ubuntu, `build-essential pkg-config
+libfontconfig-dev`; en Fedora, `gcc fontconfig-devel`).
 
 ```bash
 git clone https://github.com/fer30jp-star/PeriphericsRGB.git
@@ -76,17 +87,6 @@ cd PeriphericsRGB/periphericsrgb-rs && cargo build --release --features gui
 
 No lo ejecutes con `sudo`: él pide tu contraseña una vez, para dar permiso sobre estos teclados (regla udev). Si no detecta el tuyo, desconéctalo y
 vuelve a conectarlo. Para quitarlo: `./paquete/linux/install.sh --uninstall`.
-
-### Paquetes ya compilados
-
-En [Releases](https://github.com/fer30jp-star/PeriphericsRGB/releases) hay paquetes para Windows y Linux. Traen el
-menú de consola, **no la ventana**.
-
-- **Windows:** descomprime el ZIP completo y abre `instalar.bat`. No está firmado, así que Windows puede avisar:
-  *Más información → Ejecutar de todas formas*. Para quitarlo: `desinstalar.bat`.
-- **Linux:** descomprime y ejecuta `./install.sh`. Para quitarlo: `./install.sh --uninstall`.
-
-> Los paquetes `v0.4.0` todavía se llaman OmniRGB y son anteriores a los sectores, la onda senoidal y la ventana. Para tenerlos, compila.
 
 ## Usar
 

@@ -1,3 +1,4 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
 //! periphericsrgb-gui: desktop window for periphericsrgbd. Live preview of the composed frame,
 //! click keys to build groups, and edit the whole-keyboard effect and each group's
 //! own effect. Everything goes through the periphericsrgbd socket; the window drives no
@@ -177,7 +178,7 @@ impl App {
             Err(e) => {
                 self.connected = false;
                 self.ui().set_status(
-                    format!("⚠️ No hay conexión con periphericsrgbd ({e}). Inícialo con: systemctl --user start periphericsrgbd").into(),
+                    format!("⚠️ No hay conexión con periphericsrgbd ({e}). Inícialo con: periphericsrgb start").into(),
                 );
                 None
             }
