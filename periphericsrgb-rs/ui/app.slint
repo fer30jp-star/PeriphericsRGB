@@ -1,0 +1,251 @@
+import { Button, ComboBox, Slider, LineEdit, ScrollView } from "std-widgets.slint";
+
+export struct KeyItem { label: string, x: float, y: float, w: float, h: float, fill: color, ring: color, ring-w: float, dark-text: bool }
+export struct GroupItem { name: string, swatch: color, count: int }
+
+component Swatch inherits Rectangle {
+    in property <color> c;
+    callback picked(color);
+    width: 22px; height: 22px; border-radius: 4px; background: c;
+    border-width: 1px; border-color: #30363d;
+    TouchArea { clicked => { root.picked(root.c); } }
+}
+
+component Section inherits Rectangle {
+    in property <string> title;
+    background: #0d1117; border-radius: 10px; border-width: 1px; border-color: #30363d;
+    VerticalLayout {
+        // Top-aligned: content must not move when something else appears or grows,
+        // or a click meant for one key lands on another.
+        padding: 12px; spacing: 8px; alignment: start;
+        Text { text: root.title; color: #58a6ff; font-weight: 700; font-size: 13px; }
+        @children
+    }
+}
+
+// Controls of one layer: the whole keyboard (base) or the selected group.
+component Layer inherits VerticalLayout {
+    in property <[string]> effects;
+    in property <[string]> modes;
+    in property <[color]> palette;
+    in property <bool> animated: true;
+    // Only color and brightness: a color sector.
+    in property <bool> plain;
+    in-out property <int> effect;
+    in-out property <int> mode;
+    in-out property <color> color;
+    in-out property <string> hex;
+    in-out property <color> color2;
+    in-out property <string> hex2;
+    in-out property <float> hue;
+    in-out property <float> speed;
+    in-out property <float> brightness;
+    callback changed();
+    callback set-color(int, color);
+    callback set-hex(int, string);
+    callback set-hue(float);
+    spacing: 6px;
+    if !root.plain: HorizontalLayout { spacing: 8px;
+        Text { text: "Efecto"; color: #c9d1d9; vertical-alignment: center; min-width: 90px; }
+        ComboBox { model: root.effects; current-index <=> root.effect; selected => { root.changed(); } }
+    }
+    if !root.plain: HorizontalLayout { spacing: 8px;
+        Text { text: "Modo de color"; color: #c9d1d9; vertical-alignment: center; min-width: 90px; }
+        ComboBox { model: root.modes; current-index <=> root.mode; selected => { root.changed(); } }
+    }
+    HorizontalLayout { spacing: 8px;
+        Text { text: "Color"; color: #c9d1d9; vertical-alignment: center; min-width: 90px; }
+        Rectangle { width: 34px; height: 26px; border-radius: 5px; background: root.color; border-width: 1px; border-color: #ffffff; }
+        LineEdit { text <=> root.hex; width: 96px; accepted(t) => { root.set-hex(0, t); } }
+        Slider { minimum: 0; maximum: 1; value <=> root.hue; changed(v) => { root.set-hue(v); } }
+    }
+    HorizontalLayout { spacing: 4px; alignment: start;
+        Rectangle { min-width: 94px; }
+        for c in root.palette: Swatch { c: c; picked(c) => { root.set-color(0, c); } }
+    }
+    // The two-color palette is always the last mode.
+    if !root.plain && root.mode == root.modes.length - 1: HorizontalLayout { spacing: 8px;
+        Text { text: "Color 2"; color: #c9d1d9; vertical-alignment: center; min-width: 90px; }
+        Rectangle { width: 34px; height: 26px; border-radius: 5px; background: root.color2; border-width: 1px; border-color: #ffffff; }
+        LineEdit { text <=> root.hex2; width: 96px; accepted(t) => { root.set-hex(1, t); } }
+        for c in root.palette: Swatch { c: c; picked(c) => { root.set-color(1, c); } }
+    }
+    if root.animated: HorizontalLayout { spacing: 8px;
+        Text { text: "Velocidad " + round(root.speed) + "%"; color: #c9d1d9; vertical-alignment: center; min-width: 90px; }
+        Slider { minimum: 0; maximum: 100; value <=> root.speed; changed => { root.changed(); } }
+    }
+    HorizontalLayout { spacing: 8px;
+        Text { text: "Brillo " + round(root.brightness) + "%"; color: #c9d1d9; vertical-alignment: center; min-width: 90px; }
+        Slider { minimum: 0; maximum: 100; value <=> root.brightness; changed => { root.changed(); } }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "PeriphericsRGB";
+    background: #161b22;
+    preferred-width: 1100px;
+    preferred-height: 860px;
+    default-font-size: 12px;
+
+    in property <[string]> keyboards;
+    in-out property <int> keyboard;
+    in property <[string]> layouts;
+    in-out property <int> layout-index;
+    in property <[string]> storages;
+    in-out property <int> storage;
+    in property <bool> storage-enabled: true;
+    in property <[string]> profiles;
+    in-out property <int> profile;
+    in property <string> status;
+    in property <string> runs-on;
+    in property <bool> saving;
+
+    in property <[KeyItem]> keys;
+    in property <float> preview-w: 900;
+    in property <float> preview-h: 260;
+
+    in property <[string]> effects;
+    in property <[string]> modes;
+    in property <[color]> palette;
+
+    in-out property <int> base-effect;
+    in-out property <int> base-mode;
+    in-out property <color> base-color;
+    in-out property <string> base-hex;
+    in-out property <color> base-color2;
+    in-out property <string> base-hex2;
+    in-out property <float> base-hue;
+    in-out property <float> base-speed;
+    in-out property <float> base-brightness;
+
+    // Groups are only color sectors over a plain color.
+    in property <bool> sectors-only;
+    in property <bool> groups-enabled: true;
+    callback use-plain-color();
+    in property <[GroupItem]> groups;
+    in-out property <int> active-group: -1;
+    in-out property <string> group-name;
+    in property <[string]> grp-effects;
+    in property <[string]> grp-modes;
+    in property <bool> grp-animated: true;
+    in-out property <int> grp-effect;
+    in-out property <int> grp-mode;
+    in-out property <color> grp-color;
+    in-out property <string> grp-hex;
+    in-out property <color> grp-color2;
+    in-out property <string> grp-hex2;
+    in-out property <float> grp-hue;
+    in-out property <float> grp-speed;
+    in-out property <float> grp-brightness;
+
+    callback keyboard-selected(int);
+    callback layout-selected(int);
+    callback storage-selected(int);
+    callback load-profile(int);
+    callback save-profile(int);
+    callback key-clicked(int);
+    callback layer-changed(int);
+    callback layer-color(int, int, color);
+    callback layer-hex(int, int, string);
+    callback layer-hue(int, float);
+    callback group-selected(int);
+    callback group-new();
+    callback group-delete();
+    callback group-rename(string);
+
+    VerticalLayout {
+        padding: 14px; spacing: 10px; alignment: start;
+
+        HorizontalLayout { spacing: 8px;
+            Text { text: "⚡ PeriphericsRGB"; color: #58a6ff; font-size: 18px; font-weight: 700; vertical-alignment: center; }
+            ComboBox { model: root.keyboards; current-index <=> root.keyboard; selected => { root.keyboard-selected(self.current-index); } }
+            Text { text: "Distribución"; color: #8b949e; vertical-alignment: center; }
+            ComboBox { model: root.layouts; current-index <=> root.layout-index; selected => { root.layout-selected(self.current-index); } }
+            Rectangle { horizontal-stretch: 1; }
+            Text { text: "Perfil"; color: #8b949e; vertical-alignment: center; }
+            ComboBox { model: root.profiles; current-index <=> root.profile; }
+            Button { text: "Cargar"; clicked => { root.load-profile(root.profile); } }
+            Button { text: "Guardar"; clicked => { root.save-profile(root.profile); } }
+        }
+
+        Section { title: root.groups-enabled ? "Vista previa en vivo — clic en una tecla para añadirla o quitarla del " + (root.sectors-only ? "sector" : "grupo") + " seleccionado" : "Vista previa en vivo";
+            Rectangle {
+                height: root.preview-h * 1px;
+                background: #0b0e14; border-radius: 8px;
+                for k[i] in root.keys: Rectangle {
+                    x: k.x * 1px; y: k.y * 1px; width: k.w * 1px; height: k.h * 1px;
+                    background: k.fill; border-radius: 4px;
+                    border-width: k.ring-w * 1px; border-color: k.ring;
+                    Text { text: k.label; color: k.dark-text ? #000000 : #e6edf3; font-size: 10px; font-weight: 700;
+                           horizontal-alignment: center; vertical-alignment: center; width: parent.width; height: parent.height; overflow: elide; }
+                    TouchArea { clicked => { root.key-clicked(i); } }
+                }
+            }
+            HorizontalLayout { spacing: 8px;
+                // Fixed height, shared by both messages, so the controls below stay put.
+                Text { height: 66px; horizontal-stretch: 1; wrap: word-wrap; vertical-alignment: center; overflow: elide;
+                       text: root.saving ? "⏳ Grabando en el teclado… puede tardar unos 12 segundos. La vista previa ya muestra cómo quedará." : root.runs-on;
+                       color: root.saving ? #f0c000 : #d2a8ff; }
+                Text { text: "Dónde corre"; color: #8b949e; vertical-alignment: center; }
+                VerticalLayout { alignment: center; ComboBox { model: root.storages; enabled: root.storage-enabled; current-index <=> root.storage; selected => { root.storage-selected(self.current-index); } } }
+            }
+        }
+
+        HorizontalLayout { spacing: 10px;
+            Section { title: "Todo el teclado"; horizontal-stretch: 1;
+                Layer {
+                    effects: root.effects; modes: root.modes; palette: root.palette;
+                    effect <=> root.base-effect; mode <=> root.base-mode;
+                    color <=> root.base-color; hex <=> root.base-hex;
+                    color2 <=> root.base-color2; hex2 <=> root.base-hex2;
+                    hue <=> root.base-hue; speed <=> root.base-speed; brightness <=> root.base-brightness;
+                    changed => { root.layer-changed(0); }
+                    set-color(w, c) => { root.layer-color(0, w, c); }
+                    set-hex(w, t) => { root.layer-hex(0, w, t); }
+                    set-hue(v) => { root.layer-hue(0, v); }
+                }
+            }
+            if !root.groups-enabled: Section { title: "Sectores de color"; horizontal-stretch: 1;
+                Text { text: "En este teclado los sectores funcionan con un color fijo: todo el teclado de un color y las teclas que elijas de otro. Con el efecto actual no se ven, pero quedan guardados."; color: #8b949e; wrap: word-wrap; }
+                HorizontalLayout { alignment: start; Button { text: "Usar color fijo"; clicked => { root.use-plain-color(); } } }
+            }
+            if root.groups-enabled: Section { title: root.sectors-only ? "Sectores de color" : "Grupos (tienen prioridad sobre todo el teclado)"; horizontal-stretch: 1;
+                HorizontalLayout { spacing: 6px;
+                    Button { text: root.sectors-only ? "➕ Nuevo sector" : "➕ Nuevo grupo"; clicked => { root.group-new(); } }
+                    LineEdit { text <=> root.group-name; placeholder-text: "Nombre"; enabled: root.active-group >= 0; accepted(t) => { root.group-rename(t); } }
+                    Button { text: "🗑️"; enabled: root.active-group >= 0; clicked => { root.group-delete(); } }
+                }
+                ScrollView { height: 92px;
+                    VerticalLayout { spacing: 2px;
+                        for g[i] in root.groups: Rectangle {
+                            height: 26px; border-radius: 5px;
+                            background: i == root.active-group ? #1f2937 : transparent;
+                            border-width: i == root.active-group ? 1px : 0px; border-color: #3fb950;
+                            HorizontalLayout { padding-left: 6px; padding-right: 6px; spacing: 8px;
+                                Rectangle { width: 16px; height: 16px; y: 5px; border-radius: 4px; background: g.swatch; }
+                                Text { text: g.name; color: #ffffff; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+                                Text { text: g.count + " teclas"; color: #8b949e; vertical-alignment: center; }
+                            }
+                            TouchArea { clicked => { root.group-selected(i); } }
+                        }
+                    }
+                }
+                if root.active-group >= 0 && root.groups[root.active-group].count == 0: Text { text: (root.sectors-only ? "Este sector" : "Este grupo") + " aún no tiene teclas: haz clic en las teclas de la vista previa para añadirlas."; color: #f0c000; wrap: word-wrap; }
+                if root.active-group >= 0: Layer {
+                    effects: root.grp-effects; modes: root.grp-modes; palette: root.palette; animated: root.grp-animated; plain: root.sectors-only;
+                    effect <=> root.grp-effect; mode <=> root.grp-mode;
+                    color <=> root.grp-color; hex <=> root.grp-hex;
+                    color2 <=> root.grp-color2; hex2 <=> root.grp-hex2;
+                    hue <=> root.grp-hue; speed <=> root.grp-speed; brightness <=> root.grp-brightness;
+                    changed => { root.layer-changed(1); }
+                    set-color(w, c) => { root.layer-color(1, w, c); }
+                    set-hex(w, t) => { root.layer-hex(1, w, t); }
+                    set-hue(v) => { root.layer-hue(1, v); }
+                }
+                if root.active-group < 0: Text { text: root.sectors-only ? "Haz clic en las teclas que quieras de otro color." : "Crea un grupo o haz clic en una tecla de la vista previa."; color: #8b949e; wrap: word-wrap; }
+            }
+        }
+
+        Text { text: root.status; color: #8b949e; wrap: word-wrap; }
+    }
+}

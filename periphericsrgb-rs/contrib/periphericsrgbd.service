@@ -1,0 +1,11 @@
+[Unit]
+Description=PeriphericsRGB keyboard lighting
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/periphericsrgbd
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

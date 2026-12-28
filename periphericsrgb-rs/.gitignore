@@ -1,0 +1,6 @@
+/target
+/dist
+/respaldo-config
+__pycache__/
+/calib/cam/frames
+/calib/cam/*.jpg
