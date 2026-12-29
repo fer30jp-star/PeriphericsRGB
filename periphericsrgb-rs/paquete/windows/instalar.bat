@@ -9,6 +9,8 @@ if not exist periphericsrgbd.exe (
 )
 rem An open window would keep its file in use, and starts the service again.
 taskkill /im periphericsrgb-gui.exe >nul 2>&1 && ping -n 3 127.0.0.1 >nul
+rem Still there: it did not answer. Its changes were already sent.
+taskkill /f /im periphericsrgb-gui.exe >nul 2>&1 && ping -n 2 127.0.0.1 >nul
 if exist "%D%\periphericsrgb.exe" "%D%\periphericsrgb.exe" stop
 rem The program was called OmniRGB: two services must not drive the same keyboard.
 set "O=%LOCALAPPDATA%\Programs\OmniRGB"
