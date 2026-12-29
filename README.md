@@ -53,7 +53,7 @@ Depende del chip, y cambia lo que puedes esperar. El programa siempre te dice cu
   trabar un `3151` hasta que lo reconectes.
 - Es un proyecto hecho con ingeniería inversa, sin relación con Redragon, EVision ni ROYUAN, y **sin garantía**.
 - No toca el firmware, las macros ni la asignación de teclas: solo las luces.
-- **Windows es beta:** todavía no se han probado ahí el Redragon ni la lectura de teclas del mapeador.
+- **Windows es beta:** todavía no se ha probado ahí el Redragon.
 - El efecto de sonido aparece en la lista de los `320f`, pero todavía no reacciona al sonido.
 
 ## Instalar
@@ -88,12 +88,25 @@ cd PeriphericsRGB/periphericsrgb-rs && cargo build --release --features gui
 No lo ejecutes con `sudo`: él pide tu contraseña una vez, para dar permiso sobre estos teclados (regla udev). Si no detecta el tuyo, desconéctalo y
 vuelve a conectarlo. Para quitarlo: `./paquete/linux/install.sh --uninstall`.
 
+### Compilar en Windows
+
+Necesitas [Rust](https://rustup.rs) y las *Build Tools* de Visual Studio con C++ (el instalador de Rust las ofrece). Usa
+una carpeta de ruta corta, como `C:\src`: con rutas muy largas falla `git clone`.
+
+```powershell
+cd PeriphericsRGB\periphericsrgb-rs
+powershell -ExecutionPolicy Bypass -File .\empaquetar.ps1
+```
+
+Deja el ZIP y la carpeta `dist\PeriphericsRGB-windows`; abre ahí `instalar.bat`.
+
 ## Usar
 
 **Ventana:** busca *PeriphericsRGB* en el menú de aplicaciones. Eliges efecto y color, y haces clic en las teclas de la
 vista previa para meterlas en un grupo o sector.
 
-**Consola:** escribe `periphericsrgb` y sale un menú. O por comandos:
+**Consola:** escribe `periphericsrgb` y sale un menú (en Windows, abre *PeriphericsRGB consola* en el menú Inicio; para usar
+comandos, entra antes en `%LOCALAPPDATA%\Programs\PeriphericsRGB`). O por comandos:
 
 ```bash
 periphericsrgb status

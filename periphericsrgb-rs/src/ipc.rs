@@ -21,10 +21,12 @@ mod tcp;
 #[cfg(windows)]
 use tcp as transport;
 
+pub use transport::{bind, Listener};
+
 pub static STOP: AtomicBool = AtomicBool::new(false);
 
-pub fn serve(engine: Arc<Engine>) -> io::Result<()> {
-    let listener = transport::bind()?;
+/// Answers the clients of a listener made by [`bind`], forever.
+pub fn serve(listener: Listener, engine: Arc<Engine>) {
     loop {
         let Ok((stream, _)) = listener.accept() else { continue };
         let engine = engine.clone();

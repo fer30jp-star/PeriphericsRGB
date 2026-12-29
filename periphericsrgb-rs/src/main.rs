@@ -2,11 +2,10 @@
 
 use periphericsrgb::color::Rgb;
 use periphericsrgb::model::{ColorMode, Effect, KeyGroup, LightingState, Storage};
-use periphericsrgb::{detect, drivers, hid, ipc, layout};
+use periphericsrgb::{detect, drivers, hid, ipc, layout, service};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, IsTerminal, Write};
-use std::process::{exit, Command, Stdio};
-use std::time::Duration;
+use std::process::exit;
 
 mod map_cmd;
 mod menu;
@@ -46,52 +45,9 @@ fn die(msg: impl std::fmt::Display) -> ! {
     exit(1)
 }
 
-fn daemon_alive() -> bool {
-    ipc::request(&json!({ "cmd": "profiles" })).is_ok()
-}
-
-fn wait_daemon(alive: bool) -> bool {
-    for _ in 0..80 {
-        if daemon_alive() == alive {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    false
-}
-
-/// Through systemd where it is installed that way, else the program next to this one.
-fn start_daemon() -> bool {
-    if daemon_alive() {
-        return true;
-    }
-    let systemd = cfg!(unix)
-        && std::env::var_os("PERIPHERICSRGB_SOCKET").is_none()
-        && Command::new("systemctl").args(["--user", "start", "periphericsrgbd"]).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
-    if !systemd {
-        let exe = if cfg!(windows) { "periphericsrgbd.exe" } else { "periphericsrgbd" };
-        let path = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join(exe))).unwrap_or_else(|| exe.into());
-        let mut cmd = Command::new(path);
-        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x0000_0208); // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-        }
-        if cmd.spawn().is_err() {
-            return false;
-        }
-    }
-    wait_daemon(true)
-}
-
-fn stop_daemon() -> bool {
-    !daemon_alive() || (ipc::request(&json!({ "cmd": "quit" })).is_ok() && wait_daemon(false))
-}
-
 pub fn restart_daemon() {
-    stop_daemon();
-    if !start_daemon() {
+    service::stop();
+    if !service::start() {
         die("no arrancó periphericsrgbd");
     }
 }
@@ -183,17 +139,17 @@ fn main() {
     console_init();
     match a(0) {
         "" if io::stdin().is_terminal() => {
-            if !start_daemon() {
+            if !service::start() {
                 die("no arrancó periphericsrgbd (debe estar junto a este programa)");
             }
             menu::run();
         }
         "map" => {
-            start_daemon();
+            service::start();
             map_cmd::run(&args);
         }
-        "start" => if start_daemon() { println!("✅ en marcha") } else { die("no arrancó periphericsrgbd") },
-        "stop" => if stop_daemon() { println!("✅ detenido") } else { die("periphericsrgbd no se detuvo") },
+        "start" => if service::start() { println!("✅ en marcha") } else { die("no arrancó periphericsrgbd") },
+        "stop" => if service::stop() { println!("✅ detenido") } else { die("periphericsrgbd no se detuvo") },
         "scan" => {
             for n in detect::hidraw_nodes() {
                 let ctl = hid::vendor_report(&hid::node_reports(&n.path));
@@ -364,6 +320,7 @@ fn calibrate(args: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn speeds_and_colors() {
